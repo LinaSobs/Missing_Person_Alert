@@ -15,6 +15,11 @@ namespace Tholana.Api.Controllers;
 [Authorize(Roles = "Moderator,Administrator")]
 public sealed class AdminController(TholanaDbContext database, IHubContext<AlertHub> hub) : ControllerBase
 {
+    // Every item must be confirmed before a report can be approved. The keys match the checklist in the web app.
+    private static readonly string[] RequiredChecklist = ["photo", "details", "contact", "safeguarding", "duplicate"];
+
+    private const string OwnReportMessage = "You cannot review a report that you submitted yourself. Ask a different moderator to review it.";
+
     [HttpGet("audit-trail")]
     [Authorize(Roles = "Administrator")]
     public async Task<ActionResult<AuditTrailPageDto>> GetAuditTrail(
@@ -122,12 +127,18 @@ public sealed class AdminController(TholanaDbContext database, IHubContext<Alert
         if (item.ReviewStatus != "Pending") return Conflict(new { message = "Only pending reports can be approved." });
 
         var reviewerId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        if (string.Equals(item.CreatedByUserId, reviewerId, StringComparison.Ordinal))
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = OwnReportMessage });
+        var confirmed = request?.Checklist ?? [];
+        if (RequiredChecklist.Any(key => !confirmed.Contains(key)))
+            return BadRequest(new { message = "Complete every item on the approval checklist before approving this report." });
         item.ReviewStatus = "Approved";
         item.ReviewedAt = DateTimeOffset.UtcNow;
         item.ReviewedByUserId = reviewerId;
         item.UpdatedAt = DateTimeOffset.UtcNow;
         item.ModerationReason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
-        database.AuditLogs.Add(new AuditLog { ActorUserId = reviewerId, Action = "CaseApproved", EntityType = "MissingPersonCase", EntityId = item.Id.ToString(), Notes = item.ModerationReason });
+        database.AuditLogs.Add(new AuditLog { ActorUserId = reviewerId, Action = "CaseApproved", EntityType = "MissingPersonCase", EntityId = item.Id.ToString(),
+            Notes = "Approval checklist completed (photo, details, contact, safeguarding, duplicate)." + (string.IsNullOrWhiteSpace(item.ModerationReason) ? "" : " Note: " + item.ModerationReason) });
 
         var areaSubscriptions = await database.AreaSubscriptions.AsNoTracking().ToListAsync(cancellationToken);
         var recipientIds = areaSubscriptions
@@ -166,6 +177,8 @@ public sealed class AdminController(TholanaDbContext database, IHubContext<Alert
         if (item is null) return NotFound(new { message = "Case not found." });
         if (item.ReviewStatus != "Pending") return Conflict(new { message = "Only pending reports can be rejected." });
         var reviewerId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        if (string.Equals(item.CreatedByUserId, reviewerId, StringComparison.Ordinal))
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = OwnReportMessage });
         item.ReviewStatus = "Rejected";
         item.ReviewedAt = DateTimeOffset.UtcNow;
         item.ReviewedByUserId = reviewerId;
@@ -175,6 +188,40 @@ public sealed class AdminController(TholanaDbContext database, IHubContext<Alert
         database.Notifications.Add(new Notification { UserId = item.CreatedByUserId, CaseId = item.Id, Title = "Report review update", Message = "Your submission was not approved for public sharing. Sign in to review the case status or contact the project administrator.", CreatedAt = DateTimeOffset.UtcNow });
         await database.SaveChangesAsync(cancellationToken);
         return Ok(new { item.Id, item.ReviewStatus, message = "Report rejected and kept out of public alerts." });
+    }
+
+    [HttpPost("cases/{id:int}/request-info")]
+    public async Task<IActionResult> RequestMoreInformation(int id, [FromBody] ReviewReasonRequest request, CancellationToken cancellationToken)
+    {
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length < 10)
+            return BadRequest(new { message = "Explain what information is needed (at least 10 characters)." });
+
+        var item = await database.MissingPersonCases.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+        if (item is null) return NotFound(new { message = "Case not found." });
+        if (item.ReviewStatus != "Pending") return Conflict(new { message = "Only pending reports can be sent back for more information." });
+
+        var reviewerId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        if (string.Equals(item.CreatedByUserId, reviewerId, StringComparison.Ordinal))
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = OwnReportMessage });
+
+        item.ReviewStatus = "NeedsInfo";
+        item.ReviewedAt = DateTimeOffset.UtcNow;
+        item.ReviewedByUserId = reviewerId;
+        item.UpdatedAt = DateTimeOffset.UtcNow;
+        item.ModerationReason = reason;
+        database.AuditLogs.Add(new AuditLog { ActorUserId = reviewerId, Action = "CaseMoreInfoRequested", EntityType = "MissingPersonCase", EntityId = item.Id.ToString(), Notes = reason });
+        var message = $"A moderator needs more information about report {item.CaseReference}: {reason}";
+        database.Notifications.Add(new Notification
+        {
+            UserId = item.CreatedByUserId,
+            CaseId = item.Id,
+            Title = "More information needed",
+            Message = message.Length > 480 ? message[..480] : message,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await database.SaveChangesAsync(cancellationToken);
+        return Ok(new { item.Id, item.ReviewStatus, message = "The reporter was asked for more information. The report stays private until they update it and it is reviewed again." });
     }
 
     [HttpPatch("cases/{id:int}/status")]

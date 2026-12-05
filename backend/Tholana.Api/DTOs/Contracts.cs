@@ -143,6 +143,9 @@ public sealed record SightingDto(
 public sealed class ReviewReasonRequest
 {
     [StringLength(500)] public string? Reason { get; set; }
+
+    /// <summary>Keys of the approval-checklist items the moderator confirmed (required when approving a report).</summary>
+    public string[]? Checklist { get; set; }
 }
 
 public sealed class CaseStatusUpdateRequest
