@@ -1346,3 +1346,27 @@ export async function requestMoreInfo(id, reason, token) {
     body: JSON.stringify({ reason })
   }, token);
 }
+
+// A reporter (or moderator) asks to mark a case found, add information or close it. A moderator must approve it.
+export async function createCaseUpdateRequest(caseId, payload, token) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Case updates need the live API. Turn off browser-local mode.');
+  }
+
+  return request(`/api/cases/${caseId}/updates`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  }, token);
+}
+
+export async function getPendingUpdateRequests(token) {
+  if (LOCAL_DATA_MODE) return [];
+  return request('/api/admin/updates/pending', {}, token);
+}
+
+export async function reviewUpdateRequest(id, action, body, token) {
+  return request(`/api/admin/updates/${id}/${action}`, {
+    method: 'POST',
+    body: JSON.stringify(body || {})
+  }, token);
+}
