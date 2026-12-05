@@ -8,6 +8,14 @@
 
 ---
 
+## What is new in this version
+
+- **Render + Huawei Cloud deployment.** The website and API run on Render, and the database runs on **Huawei Cloud RDS for MySQL**. Step by step: `docs/DEPLOY_RENDER_HUAWEI.md`.
+- **Reporter updates.** A reporter can say a person is found safe, located or found deceased, add information, or close the report. A moderator must approve it, and Found Deceased needs two different moderators.
+- **Stronger moderation.** A moderator cannot review their own report, must complete an approval checklist, can ask the reporter for more information, and can see the SAPS case number.
+- **Photos in the database** so they survive Render restarts, and **email through the Brevo web API** because Render's free tier blocks SMTP ports.
+- **Guides:** `docs/MODERATION_AND_TRUST.md` (how moderators are chosen and how reports are judged), `docs/ADDING_FEATURES.md` (how to add what is missing), and `docs/COMMIT_GUIDE.md` (how to build a real commit history).
+
 ## Table of contents
 
 1. [What the application does](#1-what-the-application-does)
@@ -20,6 +28,7 @@
 8. [Main API routes](#8-main-api-routes)
 9. [Upload the project to GitHub](#9-upload-the-project-to-github)
 10. [Deploy the API to MonsterASP.NET](#10-deploy-the-api-to-monsteraspnet)
+    - [10B. Recommended: Render + Huawei Cloud RDS for MySQL](#10b-recommended-render--huawei-cloud-rds-for-mysql)
     - [10A. Alternative: host on Huawei Cloud](#10a-alternative-host-tholana-on-huawei-cloud)
 11. [Deploy the frontend](#11-deploy-the-frontend)
 12. [Updating a live deployment](#12-updating-a-live-deployment)
@@ -276,6 +285,11 @@ ASP.NET Core reads settings from `appsettings.json`, from `appsettings.Developme
 | `SeedAdmin__Enabled` | `true` to create an administrator on startup, otherwise `false` |
 | `SeedAdmin__Email` / `SeedAdmin__Password` | Seeded administrator login |
 | `AllowedOrigins__0`, `AllowedOrigins__1`, ... | Website addresses allowed to call the API |
+| `Database__Provider` | `SqlServer` (default, local) or `MySql` (Huawei Cloud RDS for MySQL) |
+| `Database__MySqlVersion` | The MySQL server version, for example `8.0.36` |
+| `PhotoStorage__Mode` | `File` (default) or `Database` (needed on Render) |
+| `Email__Provider` | `Smtp` (default) or `Brevo` (web API, used on Render) |
+| `Email__ApiKey` | Brevo API key, used when the provider is `Brevo` |
 | `Email__Host`, `Email__Port` | SMTP server used to send verification codes (port `587` with `Email__EnableSsl=true` is typical) |
 | `Email__Username`, `Email__Password` | SMTP login (use an app password or API key, never your normal email password) |
 | `Email__FromAddress`, `Email__FromName` | Sender shown to users, for example `no-reply@your-domain` and `Tholana` |
@@ -327,6 +341,11 @@ Use a sender address your provider has verified, otherwise messages are rejected
 |---|---|---|---|
 | `GET` | `/health` | Check the API is running | Public |
 | `POST` | `/api/auth/register` | Register a member and email a 6-digit code | Public |
+| `POST` | `/api/cases/{id}/updates` | Ask to mark a case found, add information or close it | Owner or moderator |
+| `GET` | `/api/cases/{id}/updates` | List update requests for a case | Owner or moderator |
+| `GET` | `/api/admin/updates/pending` | Update requests waiting for review | Moderator / Administrator |
+| `POST` | `/api/admin/updates/{id}/approve` or `/reject` | Decide an update request (Found Deceased needs two moderators) | Moderator / Administrator |
+| `POST` | `/api/admin/cases/{id}/request-info` | Send a pending report back to the reporter with a question | Moderator / Administrator |
 | `POST` | `/api/auth/verify-email` | Check the emailed code and sign in | Public |
 | `POST` | `/api/auth/resend-code` | Send a new verification code | Public |
 | `POST` | `/api/auth/login` | Sign in and receive a JWT (verified accounts only) | Public |
@@ -532,6 +551,10 @@ http://YOUR-SITE.runasp.net/api/cases/alerts     must show [] or JSON
 
 - Set `SeedAdmin__Enabled` to `false` once your administrator can sign in, then restart the site.
 - Sign in as the administrator and register a test member to confirm the full journey.
+
+### 10B. Recommended: Render + Huawei Cloud RDS for MySQL
+
+Follow `docs/DEPLOY_RENDER_HUAWEI.md`. It covers creating the RDS database, allowing Render to reach it, Brevo email, the Render Blueprint (`render.yaml`), testing, and troubleshooting.
 
 ### 10A. Alternative: host Tholana on Huawei Cloud
 
