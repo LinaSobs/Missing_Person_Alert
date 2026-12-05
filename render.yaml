@@ -13,6 +13,12 @@ services:
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      # The database is Huawei Cloud RDS for MySQL. See docs/DEPLOY_RENDER_HUAWEI.md.
+      - key: Database__Provider
+        value: MySql
+      - key: Database__MySqlVersion
+        value: "8.0.36"
+      # Server=<RDS public address>;Port=3306;Database=tholana;User=<user>;Password=<password>;SslMode=Required
       - key: ConnectionStrings__DefaultConnection
         sync: false
       - key: Jwt__Issuer

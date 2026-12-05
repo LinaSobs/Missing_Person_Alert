@@ -29,7 +29,10 @@ public static class DatabaseSeeder
         // Ensure older local coursework databases have the optional
         // sighting map-coordinate and contact-publication columns.
         // These statements do nothing when the columns already exist.
-        await database.Database.ExecuteSqlRawAsync("""
+        // This compatibility SQL is T-SQL, so it only runs on SQL Server. A new MySQL database is
+        // created complete by EnsureCreated above.
+        if (database.Database.IsSqlServer())
+            await database.Database.ExecuteSqlRawAsync("""
             IF OBJECT_ID(N'dbo.Sightings', N'U') IS NOT NULL
                 AND COL_LENGTH(N'dbo.Sightings', N'SightingLatitude') IS NULL
                 ALTER TABLE dbo.Sightings ADD SightingLatitude float NULL;

@@ -23,7 +23,21 @@ if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32
 if (!builder.Environment.IsDevelopment() && jwtKey.Contains("REPLACE_WITH_A_SECRET", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("Set a unique Jwt:SigningKey secret before running outside Development.");
 
-builder.Services.AddDbContext<TholanaDbContext>(options => options.UseSqlServer(connectionString));
+// Database provider: "SqlServer" (default, local development) or "MySql" (Huawei Cloud RDS for MySQL).
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
+builder.Services.AddDbContext<TholanaDbContext>(options =>
+{
+    if (databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase))
+    {
+        // A fixed server version avoids a connection attempt while the app is starting.
+        var mySqlVersion = Version.Parse(builder.Configuration["Database:MySqlVersion"] ?? "8.0.36");
+        options.UseMySql(connectionString, new MySqlServerVersion(mySqlVersion), mySql => mySql.EnableRetryOnFailure(3));
+    }
+    else
+    {
+        options.UseSqlServer(connectionString);
+    }
+});
 builder.Services.AddIdentityCore<AppUser>(options =>
 {
     options.User.RequireUniqueEmail = true;
