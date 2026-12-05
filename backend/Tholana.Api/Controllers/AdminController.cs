@@ -230,6 +230,8 @@ public sealed class AdminController(TholanaDbContext database, IHubContext<Alert
         var status = request.Status.Trim();
         if (status is not ("Active" or "FoundSafe" or "FoundDeceased" or "Closed"))
             return BadRequest(new { message = "Allowed statuses are Active, FoundSafe, FoundDeceased or Closed." });
+        if (status == "FoundDeceased")
+            return BadRequest(new { message = "Found Deceased must be proposed as an update request and confirmed by two different moderators." });
         var item = await database.MissingPersonCases.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (item is null || item.ReviewStatus != "Approved") return NotFound(new { message = "Approved case not found." });
         var reviewerId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";

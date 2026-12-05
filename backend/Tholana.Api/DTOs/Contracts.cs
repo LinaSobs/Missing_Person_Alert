@@ -183,6 +183,45 @@ public sealed record PublicSightingDto(
     double? PublicLatitude,
     double? PublicLongitude);
 
+public sealed class CreateCaseUpdateRequest
+{
+    /// <summary>FoundSafe, Located, FoundDeceased, NewInformation or CloseReport.</summary>
+    [Required, StringLength(30)] public string RequestType { get; set; } = string.Empty;
+    [Required, StringLength(1000, MinimumLength = 10)] public string Note { get; set; } = string.Empty;
+    [StringLength(500)] public string? EvidenceNote { get; set; }
+}
+
+public sealed class ReviewUpdateRequest
+{
+    [StringLength(500)] public string? Reason { get; set; }
+    [StringLength(500)] public string? EvidenceNote { get; set; }
+}
+
+public sealed record CaseUpdateRequestDto(
+    int Id,
+    int CaseId,
+    string RequestType,
+    string Note,
+    string Status,
+    DateTimeOffset CreatedAt,
+    string? DecisionReason);
+
+public sealed record ModeratorUpdateRequestDto(
+    int Id,
+    int CaseId,
+    string CaseReference,
+    string PersonName,
+    string RequestType,
+    string Note,
+    string? EvidenceNote,
+    string Status,
+    string RequestedByName,
+    string RequestedByUserId,
+    string CaseOwnerUserId,
+    string? FirstReviewerUserId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? FirstReviewedAt);
+
 public sealed record AuditTrailEntryDto(
     long Id,
     string ActorUserId,

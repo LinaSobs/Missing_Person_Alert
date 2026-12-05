@@ -63,6 +63,25 @@ public static class DatabaseSeeder
                 UPDATE dbo.AspNetUsers SET EmailConfirmed = 1;
             END
 
+            -- Requests from reporters or moderators to change an approved case.
+            IF OBJECT_ID(N'dbo.CaseUpdateRequests', N'U') IS NULL
+                CREATE TABLE dbo.CaseUpdateRequests (
+                    Id int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    CaseId int NOT NULL,
+                    RequestType nvarchar(30) NOT NULL,
+                    Note nvarchar(1000) NOT NULL,
+                    EvidenceNote nvarchar(500) NULL,
+                    Status nvarchar(30) NOT NULL,
+                    RequestedByUserId nvarchar(450) NOT NULL,
+                    CreatedAt datetimeoffset NOT NULL,
+                    FirstReviewerUserId nvarchar(450) NULL,
+                    FirstReviewedAt datetimeoffset NULL,
+                    FinalReviewerUserId nvarchar(450) NULL,
+                    ReviewedAt datetimeoffset NULL,
+                    DecisionReason nvarchar(500) NULL,
+                    CONSTRAINT FK_CaseUpdateRequests_MissingPersonCases FOREIGN KEY (CaseId) REFERENCES dbo.MissingPersonCases (Id)
+                );
+
             -- SAPS case number on reports.
             IF OBJECT_ID(N'dbo.MissingPersonCases', N'U') IS NOT NULL
                 AND COL_LENGTH(N'dbo.MissingPersonCases', N'SapsCaseNumber') IS NULL

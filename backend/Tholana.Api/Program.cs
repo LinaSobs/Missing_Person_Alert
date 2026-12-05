@@ -91,6 +91,7 @@ if (string.Equals(builder.Configuration["Email:Provider"], "Brevo", StringCompar
 else
     builder.Services.AddSingleton<IAppEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<EmailVerificationService>();
+builder.Services.AddScoped<CaseStatusService>();
 builder.Services.AddScoped<PhotoStorageService>();
 builder.Services.AddCors(options =>
 {
