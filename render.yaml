@@ -1,0 +1,50 @@
+# Render Blueprint: creates the API (Docker web service) and the website (static site).
+# Dashboard: New > Blueprint > pick this GitHub repository.
+# Values marked "sync: false" are asked for in the dashboard and are never stored in Git.
+services:
+  - type: web
+    name: tholana-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./backend/Tholana.Api/Dockerfile
+    dockerContext: ./backend/Tholana.Api
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: Jwt__Issuer
+        value: Tholana.Api
+      - key: Jwt__Audience
+        value: Tholana.Frontend
+      - key: Jwt__SigningKey
+        generateValue: true
+      - key: SeedAdmin__Enabled
+        value: "true"
+      - key: SeedAdmin__Email
+        sync: false
+      - key: SeedAdmin__Password
+        sync: false
+      # The exact address of the website below, for example https://tholana-web.onrender.com (no trailing slash).
+      - key: AllowedOrigins__0
+        sync: false
+
+  - type: web
+    name: tholana-web
+    runtime: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: ./frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_USE_LOCAL_DATA
+        value: "false"
+      # The address of the API above, for example https://tholana-api.onrender.com (no trailing slash).
+      - key: VITE_API_BASE_URL
+        sync: false

@@ -1,0 +1,7 @@
+bin/
+obj/
+App_Data/
+appsettings.Development.json
+*.md
+Dockerfile
+.dockerignore
