@@ -21,6 +21,9 @@ services:
       # Server=<RDS public address>;Port=3306;Database=tholana;User=<user>;Password=<password>;SslMode=Required
       - key: ConnectionStrings__DefaultConnection
         sync: false
+      # Render wipes the disk on every restart, so photos are kept in the database instead.
+      - key: PhotoStorage__Mode
+        value: Database
       - key: Jwt__Issuer
         value: Tholana.Api
       - key: Jwt__Audience

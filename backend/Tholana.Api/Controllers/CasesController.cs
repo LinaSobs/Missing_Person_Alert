@@ -252,7 +252,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
         });
 
         await database.SaveChangesAsync(cancellationToken);
-        if (oldPhotoStorageKey is not null) photos.DeleteIfExists(oldPhotoStorageKey);
+        await photos.DeleteAsync(oldPhotoStorageKey, cancellationToken);
 
         return Ok(new
         {
@@ -274,9 +274,11 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
         var canReview = User.IsInRole("Moderator") || User.IsInRole("Administrator");
         var isPublic = item.ReviewStatus == "Approved" && item.CaseStatus != "Closed";
         if (!isPublic && !isOwner && !canReview) return NotFound();
-        var path = photos.GetExistingPath(item.PhotoStorageKey);
-        if (path is null) return NotFound();
-        return PhysicalFile(path, item.PhotoContentType ?? "application/octet-stream", enableRangeProcessing: false);
+        var photo = await photos.OpenAsync(item.PhotoStorageKey, item.PhotoContentType, cancellationToken);
+        if (photo is null) return NotFound();
+        return photo.FilePath is not null
+            ? PhysicalFile(photo.FilePath, photo.ContentType, enableRangeProcessing: false)
+            : File(photo.Bytes!, photo.ContentType);
     }
 
     internal static AlertDto ToPublicAlert(MissingPersonCase item) => new(

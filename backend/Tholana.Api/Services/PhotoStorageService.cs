@@ -6,15 +6,27 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Tholana.Api.Data;
+using Tholana.Api.Models;
 
 namespace Tholana.Api.Services;
 
+/// <summary>The stored bytes of a photograph, or the path of the file that holds them.</summary>
+public sealed record PhotoContent(byte[]? Bytes, string? FilePath, string ContentType);
+
 public sealed class PhotoStorageService(
     IWebHostEnvironment environment,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    TholanaDbContext database)
 {
     private const long MaxPhotoBytes = 5 * 1024 * 1024;
+
+    // "File" (default) keeps photos in a folder. "Database" keeps them in the database, which is needed on hosts
+    // such as Render whose disk is wiped on every restart or deploy.
+    private bool UseDatabase =>
+        string.Equals(configuration["PhotoStorage:Mode"], "Database", StringComparison.OrdinalIgnoreCase);
 
     private string StorageFolder
     {
@@ -84,6 +96,21 @@ public sealed class PhotoStorageService(
 
         var storageKey = $"{Guid.NewGuid():N}{extension}";
 
+        if (UseDatabase)
+        {
+            // The row is saved together with the case when the caller saves its changes.
+            using var memory = new MemoryStream();
+            await file.CopyToAsync(memory, cancellationToken);
+            database.StoredPhotos.Add(new StoredPhoto
+            {
+                StorageKey = storageKey,
+                ContentType = contentType,
+                Content = memory.ToArray(),
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+            return (storageKey, contentType);
+        }
+
         Directory.CreateDirectory(StorageFolder);
 
         var destination = GetPath(storageKey);
@@ -99,6 +126,51 @@ public sealed class PhotoStorageService(
         await file.CopyToAsync(output, cancellationToken);
 
         return (storageKey, contentType);
+    }
+
+    public async Task DeleteAsync(string? storageKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+        {
+            return;
+        }
+
+        if (UseDatabase)
+        {
+            await database.StoredPhotos
+                .Where(photo => photo.StorageKey == storageKey)
+                .ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
+
+        DeleteIfExists(storageKey);
+    }
+
+    public async Task<PhotoContent?> OpenAsync(
+        string? storageKey,
+        string? contentType,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey))
+        {
+            return null;
+        }
+
+        if (UseDatabase)
+        {
+            var row = await database.StoredPhotos.AsNoTracking()
+                .Where(photo => photo.StorageKey == storageKey)
+                .Select(photo => new { photo.Content, photo.ContentType })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return row is null ? null : new PhotoContent(row.Content, null, row.ContentType);
+        }
+
+        var path = GetExistingPath(storageKey);
+
+        return path is null
+            ? null
+            : new PhotoContent(null, path, contentType ?? "application/octet-stream");
     }
 
     public void DeleteIfExists(string? storageKey)

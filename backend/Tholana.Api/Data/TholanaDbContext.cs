@@ -11,6 +11,7 @@ public sealed class TholanaDbContext(DbContextOptions<TholanaDbContext> options)
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AreaSubscription> AreaSubscriptions => Set<AreaSubscription>();
+    public DbSet<StoredPhoto> StoredPhotos => Set<StoredPhoto>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -73,6 +74,14 @@ public sealed class TholanaDbContext(DbContextOptions<TholanaDbContext> options)
             entity.Property(x => x.Title).HasMaxLength(140).IsRequired();
             entity.Property(x => x.Message).HasMaxLength(500).IsRequired();
             entity.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt });
+        });
+
+        builder.Entity<StoredPhoto>(entity =>
+        {
+            entity.HasKey(x => x.StorageKey);
+            entity.Property(x => x.StorageKey).HasMaxLength(100);
+            entity.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Content).IsRequired();
         });
 
         builder.Entity<AreaSubscription>(entity =>

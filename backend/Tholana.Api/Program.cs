@@ -87,7 +87,7 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.AddSingleton<IAppEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<EmailVerificationService>();
-builder.Services.AddSingleton<PhotoStorageService>();
+builder.Services.AddScoped<PhotoStorageService>();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>

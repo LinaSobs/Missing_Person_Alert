@@ -62,6 +62,15 @@ public static class DatabaseSeeder
 
                 UPDATE dbo.AspNetUsers SET EmailConfirmed = 1;
             END
+
+            -- Photos kept in the database (PhotoStorage:Mode = Database).
+            IF OBJECT_ID(N'dbo.StoredPhotos', N'U') IS NULL
+                CREATE TABLE dbo.StoredPhotos (
+                    StorageKey nvarchar(100) NOT NULL PRIMARY KEY,
+                    ContentType nvarchar(100) NOT NULL,
+                    Content varbinary(max) NOT NULL,
+                    CreatedAt datetimeoffset NOT NULL
+                );
             """);
 
         // Create application roles when they do not already exist.
