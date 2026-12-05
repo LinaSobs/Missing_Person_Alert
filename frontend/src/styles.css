@@ -52,3 +52,5 @@
 @media(max-width:600px){.admin-tabs{margin:14px 0 19px}.admin-tab{flex:1;padding:10px 8px;font-size:10px}.audit-event-card{padding:13px 11px;gap:9px}.audit-event-marker{width:31px;height:31px;border-radius:9px}.audit-event-marker svg{width:15px}.audit-event-top h3{font-size:12px}.audit-pagination{align-items:flex-start;flex-direction:column}.audit-pagination>div{width:100%}.audit-pagination .button{flex:1}.audit-heading>.button{width:100%}}
 
 .code-input{font-family:Manrope,monospace;font-size:26px!important;letter-spacing:.35em;text-align:center;min-height:56px!important}.verify-card>p{line-height:1.6}.verify-card .back-link:disabled{opacity:.6;cursor:not-allowed}
+
+.approval-checklist{display:grid;gap:10px;margin-top:14px;padding:16px;border:1px solid #d9d3c5;border-radius:10px;background:#fbfaf6}.approval-checklist .consent-row{align-items:flex-start}

@@ -9,9 +9,10 @@ import { CircleMarker, MapContainer, Popup, TileLayer, useMap, useMapEvents } fr
 import {
   createMissingPersonCase, updateMissingPersonCase, getAlerts, getMyCases, getPendingCases, getPendingSightings, getPublicSightings,
   loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode,
-  resolveMediaUrl, reviewCase, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
+  resolveMediaUrl, reviewCase, requestMoreInfo, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
   getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail
 } from './api.js';
+import { ApprovalChecklist } from './moderation.jsx';
 
 const USER_KEY = 'missing_person_alert_user_v3';
 const TOKEN_KEY = 'missing_person_alert_token_v3';
@@ -160,6 +161,7 @@ const AUDIT_ACTION_LABELS = {
   CaseEditedAndResubmitted: 'Report edited and resubmitted',
   CaseApproved: 'Report approved',
   CaseRejected: 'Report rejected',
+  CaseMoreInfoRequested: 'More information requested',
   CaseStatusChanged: 'Case status changed',
   CaseStatusCorrected: 'Case status corrected',
   SightingSubmitted: 'Possible sighting submitted',
@@ -172,8 +174,8 @@ const AUDIT_ACTION_LABELS = {
 };
 function auditActionLabel(action) { return AUDIT_ACTION_LABELS[action] || String(action || 'Activity').replace(/([a-z])([A-Z])/g, '$1 $2'); }
 function StatusPill({ status }) {
-  const label = status === 'FoundSafe' ? 'Found safe' : status === 'FoundDeceased' ? 'Found deceased' : status === 'Pending' ? 'Awaiting review' : status === 'Rejected' ? 'Rejected' : status === 'Approved' ? 'Moderator-approved' : status === 'Active' ? 'Active alert' : status || 'Unknown';
-  const className = status === 'FoundSafe' ? 'pill found' : status === 'FoundDeceased' ? 'pill deceased' : status === 'Pending' ? 'pill pending' : status === 'Rejected' ? 'pill rejected' : status === 'Approved' ? 'pill approved' : 'pill active';
+  const label = status === 'FoundSafe' ? 'Found safe' : status === 'FoundDeceased' ? 'Found deceased' : status === 'Pending' ? 'Awaiting review' : status === 'NeedsInfo' ? 'More information needed' : status === 'Rejected' ? 'Rejected' : status === 'Approved' ? 'Moderator-approved' : status === 'Active' ? 'Active alert' : status || 'Unknown';
+  const className = status === 'FoundSafe' ? 'pill found' : status === 'FoundDeceased' ? 'pill deceased' : status === 'Pending' || status === 'NeedsInfo' ? 'pill pending' : status === 'Rejected' ? 'pill rejected' : status === 'Approved' ? 'pill approved' : 'pill active';
   return <span className={className}>{label}</span>;
 }
 function AlertCard({ item, onOpen }) {
@@ -252,6 +254,7 @@ function EmptyState({ title, text, icon: Icon = CircleHelp }) {
 export default function App() {
   const [page, setPage] = useState('home');
   const [adminTab, setAdminTab] = useState('review');
+  const [checklistCaseId, setChecklistCaseId] = useState(null);
   const [auditEntries, setAuditEntries] = useState([]);
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditSkip, setAuditSkip] = useState(0);
@@ -677,10 +680,23 @@ export default function App() {
     catch (e) { setError(e.message); }
   }
 
-  async function moderateCase(id, action) {
+  async function requestCaseInfo(id) {
+    const reason = window.prompt('What information does the reporter need to add? This message is sent to them and recorded (at least 10 characters).', '');
+    if (reason === null) return;
+    if (reason.trim().length < 10) { setError('Explain what is needed in at least 10 characters.'); return; }
     setError(''); setSuccess(''); setBusy(true);
     try {
-      await reviewCase(id, action, token);
+      await requestMoreInfo(id, reason.trim(), token);
+      setSuccess('The reporter was asked for more information. The report stays private until it is updated and reviewed again.');
+      await Promise.all([refreshAdmin(), refreshMine(), refreshNotifications()]);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function moderateCase(id, action, checklist = []) {
+    setError(''); setSuccess(''); setBusy(true);
+    try {
+      await reviewCase(id, action, token, '', checklist);
+      setChecklistCaseId(null);
       setSuccess(action === 'approve' ? 'Case approved. It can now appear in public alerts.' : 'Case rejected and kept out of public alerts.');
       await Promise.all([refreshAlerts(), refreshPublicSightings(), refreshAdmin(), refreshMine(), refreshNotifications()]);
     } catch (e) { setError(e.message); }
@@ -858,7 +874,7 @@ Reason: ${reason.trim()}`)) return;
           </>}
       </section>}
 
-      {page === 'myreports' && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">YOUR SUBMISSIONS</span><h1>My reports</h1><p>See the review status of the missing-person reports submitted by your account.</p></div><button className="button button-primary" onClick={() => navigate('report')}><PlusCircle size={17} /> New report</button></div>{!user ? <EmptyState title="Sign in to view your reports" text="Your submissions are linked to your account." icon={User} /> : myCases.length ? <div className="alert-grid">{myCases.map(item => <article className="alert-card" key={item.id}><div className="alert-card-top"><span className="reference">{item.caseReference}</span><StatusPill status={item.reviewStatus} /></div><h3>{item.personName}</h3><p className="muted">{item.publicAreaName}</p><p className="card-description">{item.description}</p><p className="muted">{item.publishContactDetails ? 'You agreed to publish your contact details if this report is approved.' : 'Your contact details will stay private on the public alert.'}</p><div className="card-meta"><Clock3 size={15} /> Submitted: {dateLabel(item.createdAt)}</div><div className="card-footer"><span>Case status: {caseStatusLabel(item.caseStatus)}</span><div className="card-footer-actions">{item.caseStatus === 'Active' && <button className="text-button" onClick={() => startEditingCase(item)}><Pencil size={14} /> Edit report</button>}{item.reviewStatus === 'Approved' && <button className="text-button" onClick={() => openAlert(item)}>View alert <ArrowRight size={15} /></button>}</div></div></article>)}</div> : <EmptyState title="No reports yet" text="When you submit a report, its review status will appear here." icon={FileText} />}</section>}
+      {page === 'myreports' && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">YOUR SUBMISSIONS</span><h1>My reports</h1><p>See the review status of the missing-person reports submitted by your account.</p></div><button className="button button-primary" onClick={() => navigate('report')}><PlusCircle size={17} /> New report</button></div>{!user ? <EmptyState title="Sign in to view your reports" text="Your submissions are linked to your account." icon={User} /> : myCases.length ? <div className="alert-grid">{myCases.map(item => <article className="alert-card" key={item.id}><div className="alert-card-top"><span className="reference">{item.caseReference}</span><StatusPill status={item.reviewStatus} /></div><h3>{item.personName}</h3><p className="muted">{item.publicAreaName}</p><p className="card-description">{item.description}</p><p className="muted">{item.publishContactDetails ? 'You agreed to publish your contact details if this report is approved.' : 'Your contact details will stay private on the public alert.'}</p>{item.reviewStatus === 'NeedsInfo' && <p className="muted"><strong>The moderator asked:</strong> {item.moderationReason} Use “Edit report” to add it and resubmit.</p>}<div className="card-meta"><Clock3 size={15} /> Submitted: {dateLabel(item.createdAt)}</div><div className="card-footer"><span>Case status: {caseStatusLabel(item.caseStatus)}</span><div className="card-footer-actions">{item.caseStatus === 'Active' && <button className="text-button" onClick={() => startEditingCase(item)}><Pencil size={14} /> Edit report</button>}{item.reviewStatus === 'Approved' && <button className="text-button" onClick={() => openAlert(item)}>View alert <ArrowRight size={15} /></button>}</div></div></article>)}</div> : <EmptyState title="No reports yet" text="When you submit a report, its review status will appear here." icon={FileText} />}</section>}
 
       {page === 'admin' && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">ADMINISTRATOR WORKSPACE</span><h1>Administrator dashboard</h1><p>Review submitted reports and sightings, approve suitable alerts, and manage case status. Application approval is not official SAPS verification.</p></div><button className="button button-outline" onClick={() => { refreshAdmin(); refreshAlerts(); }}><ArrowRight size={16} /> Refresh queue</button></div>
         {!isModerator ? <EmptyState title="Moderator access required" text="Sign in with an authorised moderator account to review submissions." icon={ShieldCheck} /> : <>
@@ -869,7 +885,7 @@ Reason: ${reason.trim()}`)) return;
           {adminTab === 'review' && <>
           <div className="admin-summary"><div><span>Pending reports</span><strong>{pendingCases.length}</strong></div><div><span>Pending sightings</span><strong>{pendingSightings.length}</strong></div><div><span>Approved public alerts</span><strong>{activeAlerts.length}</strong></div></div>
           <div className="admin-heading"><div><h2>Reports awaiting approval</h2><p>Check the details and suitability before a report becomes a public alert.</p></div></div>
-          {pendingCases.length ? <div className="moderation-list">{pendingCases.map(item => <article className="moderation-card" key={item.id}><div className="moderation-title"><div><span className="reference">{item.caseReference}</span><h3>{item.personName}</h3><p>{item.ageAtDisappearance} years · {item.publicAreaName} · Last seen {dateLabel(item.lastSeenAt)}</p></div><StatusPill status="Pending" /></div><p className="moderation-description">{item.description}</p><div className="moderation-private"><strong>Reporter contact (restricted)</strong><span>{item.contactName || 'Not provided'} · {item.contactEmail || 'No email'} · {item.contactPhone || 'No phone'}</span><span>{item.publishContactDetails ? 'Reporter consented to public contact display if approved.' : 'Reporter contact details will remain private on the public alert.'}</span></div><div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateCase(item.id, 'reject')}><X size={16} /> Reject</button><button className="button button-primary" disabled={busy} onClick={() => moderateCase(item.id, 'approve')}><Check size={16} /> Approve public alert</button></div></article>)}</div> : <EmptyState title="No reports awaiting review" text="New submissions will appear here after they are sent." icon={CheckCircle2} />}
+          {pendingCases.length ? <div className="moderation-list">{pendingCases.map(item => <article className="moderation-card" key={item.id}><div className="moderation-title"><div><span className="reference">{item.caseReference}</span><h3>{item.personName}</h3><p>{item.ageAtDisappearance} years · {item.publicAreaName} · Last seen {dateLabel(item.lastSeenAt)}</p></div><StatusPill status="Pending" /></div><p className="moderation-description">{item.description}</p><div className="moderation-private"><strong>Reporter contact (restricted)</strong><span>{item.contactName || 'Not provided'} · {item.contactEmail || 'No email'} · {item.contactPhone || 'No phone'}</span><span>{item.publishContactDetails ? 'Reporter consented to public contact display if approved.' : 'Reporter contact details will remain private on the public alert.'}</span></div><div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateCase(item.id, 'reject')}><X size={16} /> Reject</button><button className="button button-outline" disabled={busy} onClick={() => requestCaseInfo(item.id)}>Ask for more information</button><button className="button button-primary" disabled={busy} onClick={() => setChecklistCaseId(item.id)}><Check size={16} /> Approve public alert</button></div>{checklistCaseId === item.id && <ApprovalChecklist busy={busy} onCancel={() => setChecklistCaseId(null)} onConfirm={checklist => moderateCase(item.id, 'approve', checklist)} />}</article>)}</div> : <EmptyState title="No reports awaiting review" text="New submissions will appear here after they are sent." icon={CheckCircle2} />}
           <div className="admin-heading sightings-heading"><div><h2>Possible sightings</h2><p>Review tips discreetly. A sighting does not automatically confirm a person has been found.</p></div></div>
           {pendingSightings.length ? <div className="moderation-list">{pendingSightings.map(item => <article className="moderation-card" key={item.id}><div className="moderation-title"><div><span className="reference">{item.caseReference || `Sighting ${item.id}`}</span><h3>{item.publicAreaName}</h3><p>Observed: {dateLabel(item.seenAt)} · Received: {dateLabel(item.createdAt)}</p></div><StatusPill status="Pending" /></div><p className="moderation-description">{item.description}</p><div className="moderation-private"><strong>Contact preference</strong><span>{item.isAnonymous ? 'Anonymous tip' : `${item.contactName || 'No name'} · ${item.contactEmail || 'No email'}`}</span></div><div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateTip(item.id, 'reject')}><X size={16} /> Reject</button><button className="button button-primary" disabled={busy} onClick={() => moderateTip(item.id, 'approve')}><Check size={16} /> Approve sighting for map</button></div></article>)}</div> : <EmptyState title="No sightings awaiting review" text="New sighting tips will appear here." icon={MapPin} />}
           <div className="admin-heading sightings-heading"><div><h2>Active alerts</h2><p>Only update the outcome when it has been appropriately confirmed.</p></div></div><div className="active-admin-list">{activeAlerts.filter(a => a.caseStatus === 'Active').map(item => <div className="active-admin-row" key={item.id}><div><strong>{item.personName}</strong><span>{item.caseReference} · {item.publicAreaName}</span></div><button className="button button-outline button-small" disabled={busy} onClick={() => updateFoundStatus(item.id, 'FoundSafe')}>Mark found safe</button><button className="button button-outline button-small deceased-action" disabled={busy} onClick={() => updateFoundStatus(item.id, 'FoundDeceased')}>Mark found deceased</button></div>)}</div>

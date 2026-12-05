@@ -726,11 +726,11 @@ export async function getPendingCases(token) {
   return sortNewest(allCases().filter(c => c.reviewStatus === 'Pending'));
 }
 
-export async function reviewCase(id, action, token, reason = '') {
+export async function reviewCase(id, action, token, reason = '', checklist = []) {
   if (!LOCAL_DATA_MODE) {
     return request(`/api/admin/cases/${id}/${action}`, {
       method: 'POST',
-      body: JSON.stringify({ reason })
+      body: JSON.stringify({ reason, checklist })
     }, token);
   }
 
@@ -1333,4 +1333,16 @@ export async function markNotificationRead(id, token) {
 
   writeStore(KEYS.notifications, items);
   return null;
+}
+
+// A moderator sends a pending report back to the reporter with a question. The report stays private.
+export async function requestMoreInfo(id, reason, token) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Requesting more information needs the live API. Turn off browser-local mode.');
+  }
+
+  return request(`/api/admin/cases/${id}/request-info`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  }, token);
 }
