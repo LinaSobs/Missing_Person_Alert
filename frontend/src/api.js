@@ -11,6 +11,52 @@ const KEYS = {
 
 export const resolveMediaUrl = (path) => !path ? '' : (/^https?:\/\//i.test(path) ? path : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
 
+
+export async function getCasePhoto(caseId, token) {
+  const headers = new Headers();
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let response;
+
+  try {
+    response = await fetch(
+      `${API_BASE}/api/cases/${encodeURIComponent(caseId)}/photo`,
+      {
+        method: 'GET',
+        headers
+      }
+    );
+  } catch (error) {
+    throw new Error(
+      'Unable to connect to the API while loading the photograph.'
+    );
+  }
+
+  if (!response.ok) {
+    let message = `Unable to load photograph. HTTP ${response.status}.`;
+
+    if (response.status === 401 || response.status === 403) {
+      message = 'Your administrator session is not authorised to view this photograph. Please sign in again.';
+    } else if (response.status === 404) {
+      message = 'The photograph could not be found or is unavailable.';
+    }
+
+    throw new Error(message);
+  }
+
+  const photo = await response.blob();
+
+  if (!photo.type.startsWith('image/')) {
+    throw new Error('The API did not return a valid photograph.');
+  }
+
+  return photo;
+}
+
+
 function readStore(key, initial = []) {
   try {
     const raw = localStorage.getItem(key);
