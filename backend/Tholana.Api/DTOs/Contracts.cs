@@ -46,6 +46,7 @@ public sealed class CreateMissingPersonRequest
     [Required(ErrorMessage = "Contact email is required."), EmailAddress(ErrorMessage = "Enter a valid contact email address."), StringLength(254)] public string ContactEmail { get; set; } = string.Empty;
     public bool PublishContactDetails { get; set; }
     [StringLength(1500)] public string? Circumstances { get; set; }
+    [StringLength(40)] public string? SapsCaseNumber { get; set; }
     public bool ConfirmsRightToShare { get; set; }
     public IFormFile? Photo { get; set; }
 }
@@ -84,6 +85,7 @@ public sealed record MyCaseDto(
     string? ContactEmail,
     bool PublishContactDetails,
     string? Circumstances,
+    string? SapsCaseNumber,
     double? LastSeenLatitude,
     double? LastSeenLongitude,
     string? PhotoUrl,
@@ -107,6 +109,7 @@ public sealed record ModeratorCaseDto(
     string? ContactEmail,
     bool PublishContactDetails,
     string? Circumstances,
+    string? SapsCaseNumber,
     string? PhotoUrl,
     string ReviewStatus,
     string CaseStatus,

@@ -63,6 +63,11 @@ public static class DatabaseSeeder
                 UPDATE dbo.AspNetUsers SET EmailConfirmed = 1;
             END
 
+            -- SAPS case number on reports.
+            IF OBJECT_ID(N'dbo.MissingPersonCases', N'U') IS NOT NULL
+                AND COL_LENGTH(N'dbo.MissingPersonCases', N'SapsCaseNumber') IS NULL
+                ALTER TABLE dbo.MissingPersonCases ADD SapsCaseNumber nvarchar(40) NULL;
+
             -- Photos kept in the database (PhotoStorage:Mode = Database).
             IF OBJECT_ID(N'dbo.StoredPhotos', N'U') IS NULL
                 CREATE TABLE dbo.StoredPhotos (

@@ -17,6 +17,8 @@ public sealed class MissingPersonCase
     public string ContactEmail { get; set; } = string.Empty;
     public bool PublishContactDetails { get; set; }
     public string? Circumstances { get; set; }
+    /// <summary>The SAPS case number the reporter was given, if any. Shown to moderators only.</summary>
+    public string? SapsCaseNumber { get; set; }
     public string? PhotoStorageKey { get; set; }
     public string? PhotoContentType { get; set; }
     public string ReviewStatus { get; set; } = "Pending";

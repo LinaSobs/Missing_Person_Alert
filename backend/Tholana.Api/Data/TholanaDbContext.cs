@@ -36,6 +36,7 @@ public sealed class TholanaDbContext(DbContextOptions<TholanaDbContext> options)
             entity.Property(x => x.ContactPhone).HasMaxLength(30).IsRequired();
             entity.Property(x => x.ContactEmail).HasMaxLength(254).IsRequired();
             entity.Property(x => x.Circumstances).HasMaxLength(1500);
+            entity.Property(x => x.SapsCaseNumber).HasMaxLength(40);
             entity.Property(x => x.ReviewStatus).HasMaxLength(30).IsRequired();
             entity.Property(x => x.CaseStatus).HasMaxLength(30).IsRequired();
             entity.Property(x => x.CreatedByUserId).HasMaxLength(450).IsRequired();

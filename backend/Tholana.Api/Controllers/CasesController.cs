@@ -89,6 +89,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
             ContactEmail = request.ContactEmail.Trim(),
             PublishContactDetails = request.PublishContactDetails,
             Circumstances = string.IsNullOrWhiteSpace(request.Circumstances) ? null : request.Circumstances.Trim(),
+            SapsCaseNumber = string.IsNullOrWhiteSpace(request.SapsCaseNumber) ? null : request.SapsCaseNumber.Trim(),
             ReviewStatus = "Pending",
             CaseStatus = "Active",
             CreatedByUserId = userId,
@@ -173,6 +174,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
             !string.Equals(item.ContactEmail, request.ContactEmail.Trim(), StringComparison.Ordinal)) changedFields.Add("reporter contact information");
         if (item.PublishContactDetails != request.PublishContactDetails) changedFields.Add("public contact consent");
         if (!string.Equals(item.Circumstances ?? string.Empty, request.Circumstances?.Trim() ?? string.Empty, StringComparison.Ordinal)) changedFields.Add("circumstances");
+        if (!string.Equals(item.SapsCaseNumber ?? string.Empty, request.SapsCaseNumber?.Trim() ?? string.Empty, StringComparison.Ordinal)) changedFields.Add("SAPS case number");
         if (request.Photo is { Length: > 0 }) changedFields.Add("recent photograph");
 
         string? newPhotoStorageKey = null;
@@ -207,6 +209,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
         item.ContactEmail = request.ContactEmail.Trim();
         item.PublishContactDetails = request.PublishContactDetails;
         item.Circumstances = string.IsNullOrWhiteSpace(request.Circumstances) ? null : request.Circumstances.Trim();
+        item.SapsCaseNumber = string.IsNullOrWhiteSpace(request.SapsCaseNumber) ? null : request.SapsCaseNumber.Trim();
         if (newPhotoStorageKey is not null)
         {
             item.PhotoStorageKey = newPhotoStorageKey;
@@ -295,7 +298,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
     internal static MyCaseDto ToMyCase(MissingPersonCase item) => new(
         item.Id, item.CaseReference, item.PersonName, item.AgeAtDisappearance, item.Description,
         item.ClothingDescription, item.LastSeenAt, item.PublicAreaName, item.ContactName,
-        item.ContactPhone, item.ContactEmail, item.PublishContactDetails, item.Circumstances,
+        item.ContactPhone, item.ContactEmail, item.PublishContactDetails, item.Circumstances, item.SapsCaseNumber,
         item.LastSeenLatitude, item.LastSeenLongitude,
         string.IsNullOrWhiteSpace(item.PhotoStorageKey) ? null : $"/api/cases/{item.Id}/photo",
         item.ReviewStatus, item.CaseStatus, item.ModerationReason, item.CreatedAt, item.UpdatedAt);
@@ -303,7 +306,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
     internal static ModeratorCaseDto ToModeratorCase(MissingPersonCase item) => new(
         item.Id, item.CaseReference, item.PersonName, item.AgeAtDisappearance, item.Description,
         item.ClothingDescription, item.LastSeenAt, item.PublicAreaName, item.ContactName,
-        item.ContactPhone, item.ContactEmail, item.PublishContactDetails, item.Circumstances,
+        item.ContactPhone, item.ContactEmail, item.PublishContactDetails, item.Circumstances, item.SapsCaseNumber,
         string.IsNullOrWhiteSpace(item.PhotoStorageKey) ? null : $"/api/cases/{item.Id}/photo",
         item.ReviewStatus, item.CaseStatus, item.CreatedAt);
 }
