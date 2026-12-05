@@ -199,10 +199,22 @@ async function request(path, options = {}, token = null) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers
-  });
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers
+    });
+  } catch (networkError) {
+    // fetch() only throws a bare "Failed to fetch" for network, CORS, HTTPS-redirect and
+    // mixed-content failures. Give the person something they can act on.
+    throw new Error(
+      `Cannot reach the API at ${API_BASE}. Check that the address in frontend/.env is correct ` +
+      `(check the address matches the hosted API), that the API is running, and that this site's address ` +
+      `is listed in the API's AllowedOrigins setting. Restart "npm run dev" after editing .env.`
+    );
+  }
 
   if (response.status === 204) return null;
 
@@ -220,7 +232,10 @@ async function request(path, options = {}, token = null) {
           (body?.errors && Object.values(body.errors).flat().join(' ')) ||
           'The request could not be completed.';
 
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    error.data = typeof body === 'object' ? body : null;
+    throw error;
   }
 
   return body;
@@ -356,6 +371,20 @@ export async function registerAccount({ displayName, email, password }) {
   );
 
   return { token: `local-token-${user.id}`, user };
+}
+
+export async function verifyEmail({ email, code }) {
+  return request('/api/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ email, code })
+  });
+}
+
+export async function resendVerificationCode({ email }) {
+  return request('/api/auth/resend-code', {
+    method: 'POST',
+    body: JSON.stringify({ email })
+  });
 }
 
 export async function loginAccount({ email, password }) {

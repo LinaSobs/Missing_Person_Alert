@@ -8,7 +8,7 @@ import {
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import {
   createMissingPersonCase, updateMissingPersonCase, getAlerts, getMyCases, getPendingCases, getPendingSightings, getPublicSightings,
-  loginAccount, getNotifications, markNotificationRead, registerAccount,
+  loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode,
   resolveMediaUrl, reviewCase, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
   getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail
 } from './api.js';
@@ -291,6 +291,8 @@ export default function App() {
   const [areaFilter, setAreaFilter] = useState('All areas');
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [authMode, setAuthMode] = useState('login');
+  const [pendingVerification, setPendingVerification] = useState(null);
+  const [resendSeconds, setResendSeconds] = useState(0);
   const maxDateTime = localDateTimeValue();
 
   const refreshAlerts = useCallback(async () => {
@@ -347,6 +349,11 @@ export default function App() {
     catch (e) { setError(`Could not load area subscriptions. ${e.message}`); }
   }, [token, user]);
 
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = setTimeout(() => setResendSeconds(value => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendSeconds]);
   useEffect(() => { refreshAlerts(); refreshPublicSightings(); }, [refreshAlerts, refreshPublicSightings]);
   useEffect(() => { refreshAdmin(); refreshMine(); refreshNotifications(); refreshSubscriptions(); }, [refreshAdmin, refreshMine, refreshNotifications, refreshSubscriptions]);
   useEffect(() => {
@@ -455,7 +462,7 @@ export default function App() {
     const reportUrl = new URL(window.location.href);
     reportUrl.searchParams.set('report', String(selectedAlert.id));
     const statusLabel = selectedAlert.caseStatus === 'FoundSafe' ? 'Found safe' : selectedAlert.caseStatus === 'FoundDeceased' ? 'Found deceased' : selectedAlert.caseStatus === 'Closed' ? 'Closed' : 'Active alert';
-    const heading = ['FoundSafe', 'FoundDeceased', 'Closed'].includes(selectedAlert.caseStatus) ? 'MISSING PERSON CASE STATUS UPDATE' : 'MISSING PERSON ALERT';
+    const heading = ['FoundSafe', 'FoundDeceased', 'Closed'].includes(selectedAlert.caseStatus) ? 'MISSING PERSON CASE STATUS UPDATE' : 'THOLANA MISSING PERSON ALERT';
     const reporterContact = [
       selectedAlert.contactName ? `Reporter: ${selectedAlert.contactName}` : '',
       selectedAlert.contactPhone ? `Contact phone: ${selectedAlert.contactPhone}` : '',
@@ -464,19 +471,56 @@ export default function App() {
     const text = `${heading}\n${selectedAlert.personName} (${selectedAlert.caseReference})\nArea: ${selectedAlert.publicAreaName}\nStatus: ${statusLabel}${reporterContact ? `\n\n${reporterContact}` : ''}\n\nView this specific report: ${reportUrl.toString()}\nPlease share responsibly and send reliable information to the appropriate authorities.`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   }
+  function completeSignIn(result) {
+    const role = result.user.role || (result.user.roles?.includes('Administrator') ? 'Administrator' : result.user.roles?.includes('Moderator') ? 'Moderator' : result.user.roles?.includes('Reporter') ? 'Reporter' : 'Member');
+    const signedInUser = { ...result.user, role };
+    localStorage.setItem(USER_KEY, JSON.stringify(signedInUser)); localStorage.setItem(TOKEN_KEY, result.token);
+    setUser(signedInUser); setToken(result.token);
+    setPendingVerification(null);
+    const destination = ['Moderator', 'Administrator'].includes(role) ? 'admin' : 'dashboard';
+    navigate(destination); setSuccess(`Welcome, ${signedInUser.displayName || signedInUser.email}.`);
+  }
   async function handleAuth(event) {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
     const form = new FormData(event.currentTarget);
+    const emailValue = String(form.get('email') || '').trim();
     try {
       const result = authMode === 'register'
-        ? await registerAccount({ displayName: form.get('displayName'), email: form.get('email'), password: form.get('password') })
-        : await loginAccount({ email: form.get('email'), password: form.get('password') });
-      const role = result.user.role || (result.user.roles?.includes('Administrator') ? 'Administrator' : result.user.roles?.includes('Moderator') ? 'Moderator' : result.user.roles?.includes('Reporter') ? 'Reporter' : 'Member');
-      const signedInUser = { ...result.user, role };
-      localStorage.setItem(USER_KEY, JSON.stringify(signedInUser)); localStorage.setItem(TOKEN_KEY, result.token);
-      setUser(signedInUser); setToken(result.token);
-      const destination = ['Moderator', 'Administrator'].includes(role) ? 'admin' : 'dashboard';
-      navigate(destination); setSuccess(`Welcome, ${signedInUser.displayName || signedInUser.email}.`);
+        ? await registerAccount({ displayName: form.get('displayName'), email: emailValue, password: form.get('password') })
+        : await loginAccount({ email: emailValue, password: form.get('password') });
+      if (result.requiresVerification) {
+        setPendingVerification({ email: result.email || emailValue });
+        setSuccess(result.message || 'Enter the 6-digit code we emailed you.');
+        setResendSeconds(60);
+        return;
+      }
+      completeSignIn(result);
+    } catch (e) {
+      if (e.data?.requiresVerification) {
+        setPendingVerification({ email: e.data.email || emailValue });
+        setSuccess(e.data.message || 'Enter the 6-digit code we emailed you.');
+        setResendSeconds(60);
+      } else {
+        setError(e.message);
+      }
+    }
+    finally { setBusy(false); }
+  }
+  async function handleVerifyCode(event) {
+    event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
+    const code = String(new FormData(event.currentTarget).get('code') || '').replace(/\D/g, '');
+    try {
+      completeSignIn(await verifyEmail({ email: pendingVerification.email, code }));
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function handleResendCode() {
+    if (!pendingVerification || resendSeconds > 0) return;
+    setError(''); setSuccess(''); setBusy(true);
+    try {
+      const result = await resendVerificationCode({ email: pendingVerification.email });
+      setSuccess(result?.message || 'A new code is on its way.');
+      setResendSeconds(60);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -691,7 +735,7 @@ Reason: ${reason.trim()}`)) return;
   return <div className="app-shell">
     <div className="safety-strip"><ShieldCheck size={15} /><span>Community support starts with responsible reporting. This application is not an emergency service.</span><button onClick={() => setPage('safety')}>Safety guidance <ArrowRight size={13} /></button></div>
     <header className="site-header">
-      <button className="brand" onClick={() => navigate('home')} aria-label="Missing Person Alert home"><span className="brand-mark"><UserRoundSearch size={25} /></span><span className="brand-words"><strong>MISSING PERSON</strong><small>ALERT</small></span></button>
+      <button className="brand" onClick={() => navigate('home')} aria-label="Tholana home"><span className="brand-mark"><UserRoundSearch size={25} /></span><span className="brand-words"><strong>THOLANA</strong><small>MISSING PERSON ALERT</small></span></button>
       <button className="mobile-menu" aria-label="Toggle navigation" onClick={() => setShowMobileNav(v => !v)}>{showMobileNav ? <X /> : <Menu />}</button>
       <nav className={`main-nav ${showMobileNav ? 'nav-open' : ''}`}>
         {navItems.map(({ id, label, icon: Icon }) => <button key={id} className={page === id ? 'nav-link active' : 'nav-link'} onClick={() => navigate(id)}><Icon size={17} />{label}</button>)}
@@ -714,7 +758,7 @@ Reason: ${reason.trim()}`)) return;
           <div className="hero-copy">
             <span className="eyebrow"><span className="live-dot" /> COMMUNITY-POWERED ALERTS</span>
             <h1>When someone is missing, <em>every moment matters.</em></h1>
-            <p>Missing Person Alert helps families, communities and authorised reviewers share missing-person information responsibly, bring sightings together and keep case updates in one place.</p>
+            <p>Tholana helps families, communities and authorised reviewers share missing-person information responsibly, bring sightings together and keep case updates in one place.</p>
             <div className="hero-actions"><button className="button button-primary" onClick={() => navigate('report')}>Report a missing person <ArrowRight size={17} /></button><button className="button button-outline" onClick={() => navigate('alerts')}>View active alerts</button></div>
             <div className="hero-points"><span><ShieldCheck size={16} /> Review before publishing</span><span><MapPin size={16} /> Local area alerts</span><span><HeartHandshake size={16} /> Community support</span></div>
           </div>
@@ -727,7 +771,7 @@ Reason: ${reason.trim()}`)) return;
           </div>
         </section>
 
-        <section className="urgent-callout"><span className="urgent-icon"><Siren size={23} /></span><div><strong>If someone is missing, contact SAPS immediately.</strong><p>There is no need to wait before making a missing-person report. Missing Person Alert does not replace the police or emergency services.</p></div><button className="button button-light" onClick={() => navigate('safety')}>Read safety guidance <ArrowRight size={16} /></button></section>
+        <section className="urgent-callout"><span className="urgent-icon"><Siren size={23} /></span><div><strong>If someone is missing, contact SAPS immediately.</strong><p>There is no need to wait before making a missing-person report. Tholana does not replace the police or emergency services.</p></div><button className="button button-light" onClick={() => navigate('safety')}>Read safety guidance <ArrowRight size={16} /></button></section>
 
         <section className="section-block">
           <div className="section-heading"><div><span className="eyebrow">COMMUNITY ALERTS</span><h2>Recently shared alerts</h2><p>Only approved cases are shown here. Check each alert's status and timestamp.</p></div><button className="text-button" onClick={() => navigate('alerts')}>See all alerts <ArrowRight size={16} /></button></div>
@@ -785,14 +829,14 @@ Reason: ${reason.trim()}`)) return;
         </form>
       </section>}
 
-      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div><div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form>
+      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div>{pendingVerification ? <div className="auth-card verify-card"><h2>Check your email</h2><p>We sent a 6-digit code to <strong>{pendingVerification.email}</strong>. Enter it below. The code expires in 10 minutes.</p><form onSubmit={handleVerifyCode} className="auth-form"><Field label="Verification code" required><input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength="7" placeholder="000 000" autoFocus /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Checking…' : 'Verify and continue'} <ArrowRight size={16} /></button></form><button type="button" className="back-link auth-back" disabled={busy || resendSeconds > 0} onClick={handleResendCode}>{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : 'Send a new code'}</button><button type="button" className="back-link auth-back" onClick={() => { setPendingVerification(null); setError(''); setSuccess(''); }}>← Use a different email</button>{success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}{error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}</div> : <div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form>
           {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
-          <button className="back-link auth-back" onClick={() => navigate('home')}>← Return to home</button></div></section>}
+          <button className="back-link auth-back" onClick={() => navigate('home')}>← Return to home</button></div>}</section>}
 
       {page === 'dashboard' && <section className="page-section user-dashboard">
         {!user ? <div className="page-heading"><div><span className="eyebrow">USER DASHBOARD</span><h1>Sign in to continue</h1><p>Your personal dashboard keeps your reports and status updates together.</p></div><button className="button button-primary" onClick={() => { setAuthMode('login'); navigate('auth'); }}>Sign in <ArrowRight size={16} /></button></div>
           : isModerator ? <EmptyState title="Use the administrator dashboard" text="Your moderator account has access to the report review workspace." icon={ShieldCheck} /> : <>
-            <div className="user-dashboard-heading"><div><span className="eyebrow">YOUR MISSING PERSON ALERT SPACE</span><h1>Welcome back, {(user.displayName || user.email || 'Community member').split(' ')[0]}.</h1><p>Submit a report, follow its review progress and receive relevant community updates from one place.</p></div><button className="button button-primary" onClick={() => navigate('report')}><PlusCircle size={17} /> Report a missing person</button></div>
+            <div className="user-dashboard-heading"><div><span className="eyebrow">YOUR THOLANA SPACE</span><h1>Welcome back, {(user.displayName || user.email || 'Community member').split(' ')[0]}.</h1><p>Submit a report, follow its review progress and receive relevant community updates from one place.</p></div><button className="button button-primary" onClick={() => navigate('report')}><PlusCircle size={17} /> Report a missing person</button></div>
             <div className="dashboard-stat-grid">
               <article className="dashboard-stat"><span className="dashboard-stat-icon navy"><FileText size={19} /></span><div><small>Your reports</small><strong>{myCases.length}</strong></div></article>
               <article className="dashboard-stat"><span className="dashboard-stat-icon amber"><Clock3 size={19} /></span><div><small>Awaiting review</small><strong>{myCases.filter(item => item.reviewStatus === 'Pending').length}</strong></div></article>
@@ -856,10 +900,10 @@ Reason: ${reason.trim()}`)) return;
 
       {page === 'notifications' && <section className="page-section"><div className="page-heading"><div><span className="eyebrow">ACCOUNT UPDATES</span><h1>Notifications</h1><p>Review status and case updates connected to your account.</p></div><button className="button button-outline" onClick={refreshNotifications}><Bell size={16} /> Refresh</button></div>{!user ? <EmptyState title="Sign in to see notifications" text="Notifications are linked to your account." icon={Bell} /> : notifications.length ? <div className="notification-list">{notifications.map(item => <article className={`notification-card ${item.isRead ? 'read' : 'unread'}`} key={item.id}><span className="notification-icon"><Bell size={19} /></span><div className="notification-content"><h3>{item.title}</h3><p>{item.message}</p><small>{dateLabel(item.createdAt)}</small></div>{!item.isRead && <button className="text-button" onClick={async () => { try { await markNotificationRead(item.id, token); await refreshNotifications(); } catch (e) { setError(e.message); } }}>Mark read</button>}</article>)}</div> : <EmptyState title="You are all caught up" text="Case review and status updates will appear here." icon={CheckCircle2} />}</section>}
 
-      {page === 'safety' && <section className="page-section safety-page"><div className="page-heading"><div><span className="eyebrow">PLEASE READ</span><h1>Missing-person safety guidance</h1><p>Use Missing Person Alert carefully. It is a community coordination prototype, not an emergency or law-enforcement service.</p></div><span className="safety-big-icon"><Siren size={28} /></span></div><div className="safety-cards"><article className="safety-card urgent"><span className="safety-card-icon"><Siren size={22} /></span><h2>Report immediately to SAPS</h2><p>Do not wait for an alert to spread or for a certain number of hours to pass. Contact the South African Police Service or visit your nearest police station as soon as you realise someone is missing.</p></article><article className="safety-card"><span className="safety-card-icon"><FileText size={22} /></span><h2>Prepare useful information</h2><p>Keep a recent photograph and share the person's name, description, clothing, the time and place they were last seen, and relevant circumstances with the police.</p></article><article className="safety-card"><span className="safety-card-icon"><ShieldCheck size={22} /></span><h2>Share responsibly</h2><p>Do not publish rumours, private addresses, identity numbers or unverified sightings. An application moderator approval does not mean SAPS has verified a case.</p></article><article className="safety-card"><span className="safety-card-icon"><HeartHandshake size={22} /></span><h2>Keep people safe</h2><p>Do not confront a person or suspected offender or put yourself at risk. Pass information to the authorities and use the application's tip process for follow-up.</p></article></div><div className="safety-footer-note"><Info size={18} /><p>This coursework prototype must not be used to publish real missing-person information until it has undergone appropriate security, privacy, operational and legal reviews. For real missing-person cases, contact SAPS immediately.</p></div><button className="button button-primary" onClick={() => navigate('home')}>Return to home <ArrowRight size={16} /></button></section>}
+      {page === 'safety' && <section className="page-section safety-page"><div className="page-heading"><div><span className="eyebrow">PLEASE READ</span><h1>Missing-person safety guidance</h1><p>Use Tholana carefully. It is a community coordination prototype, not an emergency or law-enforcement service.</p></div><span className="safety-big-icon"><Siren size={28} /></span></div><div className="safety-cards"><article className="safety-card urgent"><span className="safety-card-icon"><Siren size={22} /></span><h2>Report immediately to SAPS</h2><p>Do not wait for an alert to spread or for a certain number of hours to pass. Contact the South African Police Service or visit your nearest police station as soon as you realise someone is missing.</p></article><article className="safety-card"><span className="safety-card-icon"><FileText size={22} /></span><h2>Prepare useful information</h2><p>Keep a recent photograph and share the person's name, description, clothing, the time and place they were last seen, and relevant circumstances with the police.</p></article><article className="safety-card"><span className="safety-card-icon"><ShieldCheck size={22} /></span><h2>Share responsibly</h2><p>Do not publish rumours, private addresses, identity numbers or unverified sightings. An application moderator approval does not mean SAPS has verified a case.</p></article><article className="safety-card"><span className="safety-card-icon"><HeartHandshake size={22} /></span><h2>Keep people safe</h2><p>Do not confront a person or suspected offender or put yourself at risk. Pass information to the authorities and use the application's tip process for follow-up.</p></article></div><div className="safety-footer-note"><Info size={18} /><p>This coursework prototype must not be used to publish real missing-person information until it has undergone appropriate security, privacy, operational and legal reviews. For real missing-person cases, contact SAPS immediately.</p></div><button className="button button-primary" onClick={() => navigate('home')}>Return to home <ArrowRight size={16} /></button></section>}
     </main>
 
-    <footer className="site-footer"><div className="footer-main"><button className="brand footer-brand" onClick={() => navigate('home')}><span className="brand-mark"><UserRoundSearch size={22} /></span><span className="brand-words"><strong>MISSING PERSON</strong><small>ALERT</small></span></button><p>Connecting communities through responsible information sharing.</p><div className="footer-links"><button onClick={() => navigate('safety')}>Safety guidance</button><button onClick={() => navigate('alerts')}>Public alerts</button><button onClick={() => navigate('report')}>Submit a report</button></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Missing Person Alert · Student project prototype</span><span><ShieldCheck size={14} /> Not affiliated with or endorsed by SAPS</span></div></footer>
+    <footer className="site-footer"><div className="footer-main"><button className="brand footer-brand" onClick={() => navigate('home')}><span className="brand-mark"><UserRoundSearch size={22} /></span><span className="brand-words"><strong>THOLANA</strong><small>MISSING PERSON ALERT</small></span></button><p>Connecting communities through responsible information sharing.</p><div className="footer-links"><button onClick={() => navigate('safety')}>Safety guidance</button><button onClick={() => navigate('alerts')}>Public alerts</button><button onClick={() => navigate('report')}>Submit a report</button></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Tholana · Student project prototype</span><span><ShieldCheck size={14} /> Not affiliated with or endorsed by SAPS</span></div></footer>
   </div>;
 }
 

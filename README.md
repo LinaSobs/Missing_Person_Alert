@@ -1,6 +1,8 @@
-# Missing Person Alert
+# Tholana
 
-A student-project prototype for publishing, moderating and sharing missing-person alerts. It is built with **React + Vite** (frontend), **ASP.NET Core Web API on .NET 10** (backend), **SQL Server**, **Entity Framework Core**, **JWT authentication**, **SignalR** and **Leaflet / OpenStreetMap**.
+*Finding people. Protecting families. Connecting communities.*
+
+(Formerly called "Missing Person Alert".) A student-project prototype for publishing, moderating and sharing missing-person alerts. It is built with **React + Vite** (frontend), **ASP.NET Core Web API on .NET 10** (backend), **SQL Server**, **Entity Framework Core**, **JWT authentication**, **SignalR** and **Leaflet / OpenStreetMap**.
 
 > **Safety notice.** This is a coursework prototype. It is not affiliated with or endorsed by SAPS and it is not an emergency service. Do not enter real missing-person details until the system has passed proper security, privacy, legal (POPIA) and operational review. In South Africa, contact SAPS immediately when a person is missing; do not wait for this application.
 
@@ -18,6 +20,7 @@ A student-project prototype for publishing, moderating and sharing missing-perso
 8. [Main API routes](#8-main-api-routes)
 9. [Upload the project to GitHub](#9-upload-the-project-to-github)
 10. [Deploy the API to MonsterASP.NET](#10-deploy-the-api-to-monsteraspnet)
+    - [10A. Alternative: host on Huawei Cloud](#10a-alternative-host-tholana-on-huawei-cloud)
 11. [Deploy the frontend](#11-deploy-the-frontend)
 12. [Updating a live deployment](#12-updating-a-live-deployment)
 13. [Troubleshooting](#13-troubleshooting)
@@ -33,6 +36,7 @@ A student-project prototype for publishing, moderating and sharing missing-perso
 - Map markers show active alerts, Found Safe cases, Found Deceased cases and reviewed possible sightings.
 - Separate **member / reporter** and **moderator / administrator** dashboards.
 - Sign-in and role-based access through ASP.NET Core Identity and JWT.
+- **Email verification:** new accounts must enter a 6-digit code sent to their email before they can sign in.
 - Missing-person reports require a phone number, email, photograph, last-seen date and an approximate map location.
 - The reporter's consent decides whether contact details appear on an approved public alert.
 - Only the owner can edit a report. Every edit sends the report back to pending review.
@@ -48,9 +52,9 @@ A student-project prototype for publishing, moderating and sharing missing-perso
 ## 2. Project structure
 
 ```text
-Missing_Person_Alert/
+Tholana_Project/
 ├── backend/
-│   └── MissingPersonAlert.Api/      ASP.NET Core Web API
+│   └── Tholana.Api/      ASP.NET Core Web API
 │       ├── Controllers/             Auth, Cases, Sightings, Admin, Notifications, Subscriptions
 │       ├── Data/  Models/  DTOs/    Database context, entities, request/response types
 │       ├── Hubs/  Services/         SignalR hub, JWT and photo-storage services
@@ -110,11 +114,11 @@ dotnet --version
 
 ### Step 1: get the project
 
-Either download and extract the ZIP to a normal folder such as `C:\Projects\Missing_Person_Alert` (do not run it from inside the ZIP), or clone it:
+Either download and extract the ZIP to a normal folder such as `C:\Projects\Tholana_Project` (do not run it from inside the ZIP), or clone it:
 
 ```powershell
-git clone https://github.com/YOUR-USERNAME/Missing_Person_Alert.git
-cd Missing_Person_Alert
+git clone https://github.com/YOUR-USERNAME/Tholana_Project.git
+cd Tholana_Project
 ```
 
 ### Step 2: check the hosted API is running
@@ -182,16 +186,16 @@ sqllocaldb start MSSQLLocalDB
 
 ### Step 2: create the local API settings
 
-Create `backend/MissingPersonAlert.Api/appsettings.Development.json`. This file is ignored by Git. **Never commit it.**
+Create `backend/Tholana.Api/appsettings.Development.json`. This file is ignored by Git. **Never commit it.**
 
 ```json
 {
   "ConnectionStrings": {
-    "DefaultConnection": "Server=(localdb)\\MSSQLLocalDB;Database=MissingPersonAlertDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true"
+    "DefaultConnection": "Server=(localdb)\\MSSQLLocalDB;Database=TholanaDb;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true"
   },
   "Jwt": {
-    "Issuer": "MissingPersonAlert.Api",
-    "Audience": "MissingPersonAlert.Frontend",
+    "Issuer": "Tholana.Api",
+    "Audience": "Tholana.Frontend",
     "SigningKey": "REPLACE_WITH_YOUR_OWN_RANDOM_KEY_AT_LEAST_32_CHARACTERS"
   },
   "SeedAdmin": {
@@ -214,7 +218,7 @@ Generate a signing key with this PowerShell command and paste the output into `S
 ### Step 3: run the API
 
 ```powershell
-cd backend\MissingPersonAlert.Api
+cd backend\Tholana.Api
 dotnet restore
 dotnet build
 dotnet run --urls http://localhost:5068
@@ -266,12 +270,16 @@ ASP.NET Core reads settings from `appsettings.json`, from `appsettings.Developme
 |---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` on a live site, `Development` on your laptop |
 | `ConnectionStrings__DefaultConnection` | SQL Server connection string |
-| `Jwt__Issuer` | Token issuer, for example `MissingPersonAlert.Api` |
-| `Jwt__Audience` | Token audience, for example `MissingPersonAlert.Frontend` |
+| `Jwt__Issuer` | Token issuer, for example `Tholana.Api` |
+| `Jwt__Audience` | Token audience, for example `Tholana.Frontend` |
 | `Jwt__SigningKey` | Secret key, at least 32 characters. Keep it private |
 | `SeedAdmin__Enabled` | `true` to create an administrator on startup, otherwise `false` |
 | `SeedAdmin__Email` / `SeedAdmin__Password` | Seeded administrator login |
 | `AllowedOrigins__0`, `AllowedOrigins__1`, ... | Website addresses allowed to call the API |
+| `Email__Host`, `Email__Port` | SMTP server used to send verification codes (port `587` with `Email__EnableSsl=true` is typical) |
+| `Email__Username`, `Email__Password` | SMTP login (use an app password or API key, never your normal email password) |
+| `Email__FromAddress`, `Email__FromName` | Sender shown to users, for example `no-reply@your-domain` and `Tholana` |
+| `Email__EnableSsl` | `true` for most providers |
 | `PhotoStorage__Path` | Optional. Folder used to store uploaded photos |
 
 ### CORS (allowed origins)
@@ -283,6 +291,34 @@ Browsers only let a website call the API if that website's exact address is in `
 - Changing an environment variable on a host does not take effect until the site is **restarted**.
 - A frontend served over `https://` cannot call an API over plain `http://` (the browser blocks it as mixed content). Use HTTPS for both, or HTTP for both.
 
+### Email verification (sign-up codes)
+
+When someone creates an account, the API emails a **6-digit code**. The person types it into the app, and only then is the account active and signed in.
+
+- A code is valid for **10 minutes**, allows **5 wrong guesses**, and a new one can be requested every **60 seconds**.
+- Only a keyed hash of the code is stored in the database (never the code itself).
+- Accounts that existed **before** this feature was added are automatically treated as verified, so nobody is locked out.
+- If someone signs in with an account that was never verified, the app sends a fresh code and shows the code screen.
+- Requests are rate limited per IP address, and registering again for an unverified address replaces the earlier unverified attempt.
+
+**Local testing without an email server.** Leave the `Email__*` settings empty and run the API in Development. The code is printed in the API terminal (look for `EMAIL NOT CONFIGURED`), so you can test the whole flow offline. In Production, sign-up is refused until email is configured.
+
+**Real email.** Use any SMTP provider, for example a transactional email service with a free tier, or a Gmail account with an app password for a demo. Set these on the API host (or in `appsettings.Development.json` for your laptop):
+
+```json
+"Email": {
+  "Host": "smtp.your-provider.com",
+  "Port": 587,
+  "Username": "your-smtp-username",
+  "Password": "your-smtp-password-or-api-key",
+  "FromAddress": "no-reply@your-domain.example",
+  "FromName": "Tholana",
+  "EnableSsl": true
+}
+```
+
+Use a sender address your provider has verified, otherwise messages are rejected or land in spam. Some cloud hosts block outbound port 25, so use 587 or 465. Test by registering with an address you own.
+
 ---
 
 ## 8. Main API routes
@@ -290,8 +326,10 @@ Browsers only let a website call the API if that website's exact address is in `
 | Method | Route | Purpose | Access |
 |---|---|---|---|
 | `GET` | `/health` | Check the API is running | Public |
-| `POST` | `/api/auth/register` | Register a member | Public |
-| `POST` | `/api/auth/login` | Sign in and receive a JWT | Public |
+| `POST` | `/api/auth/register` | Register a member and email a 6-digit code | Public |
+| `POST` | `/api/auth/verify-email` | Check the emailed code and sign in | Public |
+| `POST` | `/api/auth/resend-code` | Send a new verification code | Public |
+| `POST` | `/api/auth/login` | Sign in and receive a JWT (verified accounts only) | Public |
 | `GET` | `/api/cases/alerts` | Read approved public alerts | Public |
 | `GET` | `/api/cases/{id}` | Read a public or authorised case | Public / restricted |
 | `GET` | `/api/cases/mine` | List the signed-in user's reports | Authenticated |
@@ -321,7 +359,7 @@ The controller source is the authoritative list.
 
 1. Sign in at https://github.com.
 2. Click **+ → New repository**.
-3. Name it `Missing_Person_Alert`.
+3. Name it `Tholana_Project`.
 4. Choose **Private** while the project is in development (you can make it public later).
 5. **Do not** tick "Add a README", ".gitignore" or a licence, because the project already has them.
 6. Click **Create repository** and keep the page open.
@@ -374,7 +412,7 @@ When the list is clean:
 ```powershell
 git commit -m "Initial commit: Missing Person Alert"
 git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/Missing_Person_Alert.git
+git remote add origin https://github.com/YOUR-USERNAME/Tholana_Project.git
 git push -u origin main
 ```
 
@@ -416,7 +454,7 @@ These steps use MonsterASP.NET, which hosts ASP.NET Core on IIS. The control-pan
 From the project root:
 
 ```powershell
-cd backend\MissingPersonAlert.Api
+cd backend\Tholana.Api
 dotnet publish -c Release -o ..\..\publish
 cd ..\..
 ```
@@ -441,8 +479,8 @@ In the panel, go to **Websites → your site → Manage website → Scripting �
 |---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` |
 | `ConnectionStrings__DefaultConnection` | the connection string from Step 1 |
-| `Jwt__Issuer` | `MissingPersonAlert.Api` |
-| `Jwt__Audience` | `MissingPersonAlert.Frontend` |
+| `Jwt__Issuer` | `Tholana.Api` |
+| `Jwt__Audience` | `Tholana.Frontend` |
 | `Jwt__SigningKey` | a new random key of 32+ characters (see Section 6, Step 2) |
 | `SeedAdmin__Enabled` | `true` for the first start |
 | `SeedAdmin__Email` | your administrator email |
@@ -494,6 +532,139 @@ http://YOUR-SITE.runasp.net/api/cases/alerts     must show [] or JSON
 
 - Set `SeedAdmin__Enabled` to `false` once your administrator can sign in, then restart the site.
 - Sign in as the administrator and register a test member to confirm the full journey.
+
+### 10A. Alternative: host Tholana on Huawei Cloud
+
+For the Huawei ICT Innovation Competition the project should run on **Huawei Cloud**. Africa users should pick the **AF-Johannesburg (`af-south-1`)** region. Before you buy anything, open the Huawei Cloud console in that region and confirm each service below is offered there and covered by your competition vouchers, because availability and pricing change.
+
+**Recommended architecture (keeps the existing code):**
+
+| Part | Huawei Cloud service | Notes |
+|---|---|---|
+| API + website | **ECS** (Linux, 2 vCPU / 4 GB is enough for a demo) | Runs the .NET API behind nginx, which also serves the React `dist` folder |
+| Database | **RDS for SQL Server** | Same engine as now, so only the connection string changes |
+| Photos | **EVS disk** on the ECS now; **OBS** later | The API writes photos to a folder (`PhotoStorage__Path`); moving to OBS needs a code change |
+| Network and safety | **VPC + security group**, **EIP** | Open only ports 22 (your IP only), 80 and 443 |
+| Monitoring | **Cloud Eye** | CPU, memory, disk and alarm notifications |
+| Scale-out (optional) | **Auto Scaling + ELB** | Only if you run more than one API server (see the SignalR note below) |
+
+**Step 1: create the network and server**
+
+1. Create a Huawei Cloud account, switch to **AF-Johannesburg**, and claim your competition voucher.
+2. Create a **VPC** with one subnet.
+3. Create an **ECS** with Ubuntu 22.04 (or Huawei Cloud EulerOS), attach an **EIP**, and use a key pair for login.
+4. Create a **security group** that allows inbound TCP 22 (from your own IP only), 80 and 443.
+
+**Step 2: create the database**
+
+1. Create an **RDS for SQL Server** instance in the same VPC and note its private address, user and password.
+2. In the RDS security group, allow port 1433 **only from the ECS**.
+3. Build the connection string, for example:
+   `Server=RDS-PRIVATE-IP,1433;Database=TholanaDb;User Id=YOUR_USER;Password=YOUR_PASSWORD;TrustServerCertificate=True;MultipleActiveResultSets=true`
+
+**Step 3: publish the API for Linux (on your laptop)**
+
+```powershell
+cd backend\Tholana.Api
+dotnet publish -c Release -r linux-x64 --self-contained false -o ..\..\publish-linux
+```
+
+Upload `publish-linux` to the server with SFTP (FileZilla) or `scp` into `/opt/tholana/api`.
+
+**Step 4: install the runtime and run the API as a service (on the ECS)**
+
+Install the **ASP.NET Core 10 runtime** (see https://learn.microsoft.com/dotnet/core/install/linux), then create the settings file `/etc/tholana.env` (readable only by root: `chmod 600`):
+
+```text
+ASPNETCORE_ENVIRONMENT=Production
+ConnectionStrings__DefaultConnection=Server=RDS-PRIVATE-IP,1433;Database=TholanaDb;User Id=YOUR_USER;Password=YOUR_PASSWORD;TrustServerCertificate=True;MultipleActiveResultSets=true
+Jwt__Issuer=Tholana.Api
+Jwt__Audience=Tholana.Frontend
+Jwt__SigningKey=YOUR_NEW_RANDOM_KEY_32_PLUS_CHARACTERS
+SeedAdmin__Enabled=true
+SeedAdmin__Email=you@example.com
+SeedAdmin__Password=A-STRONG-PASSWORD
+AllowedOrigins__0=https://YOUR-DOMAIN
+PhotoStorage__Path=/var/lib/tholana/photos
+Email__Host=smtp.your-provider.com
+Email__Port=587
+Email__Username=YOUR_SMTP_USER
+Email__Password=YOUR_SMTP_PASSWORD
+Email__FromAddress=no-reply@your-domain.example
+```
+
+Create `/etc/systemd/system/tholana.service`:
+
+```ini
+[Unit]
+Description=Tholana API
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/tholana/api
+ExecStart=/usr/bin/dotnet /opt/tholana/api/Tholana.Api.dll --urls http://127.0.0.1:5068
+EnvironmentFile=/etc/tholana.env
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo mkdir -p /var/lib/tholana/photos && sudo chown -R www-data /var/lib/tholana
+sudo systemctl daemon-reload
+sudo systemctl enable --now tholana
+curl http://127.0.0.1:5068/health
+```
+
+**Step 5: build and serve the website with nginx**
+
+On your laptop, set `frontend/.env` to your public address and build:
+
+```env
+VITE_USE_LOCAL_DATA=false
+VITE_API_BASE_URL=https://YOUR-DOMAIN
+```
+
+```powershell
+cd frontend
+npm install
+npm run build
+```
+
+Upload the contents of `frontend/dist` to `/var/www/tholana` on the ECS. Install nginx and add this site configuration:
+
+```nginx
+server {
+    listen 80;
+    server_name YOUR-DOMAIN;
+    root /var/www/tholana;
+    index index.html;
+    client_max_body_size 8m;
+
+    location / { try_files $uri /index.html; }
+
+    location /api/  { proxy_pass http://127.0.0.1:5068; proxy_set_header Host $host; proxy_set_header X-Forwarded-For $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }
+    location /hubs/ { proxy_pass http://127.0.0.1:5068; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_set_header Host $host; }
+    location /health { proxy_pass http://127.0.0.1:5068; }
+}
+```
+
+**Step 6: HTTPS**
+
+Point a domain name at the ECS's EIP, then run `sudo certbot --nginx -d YOUR-DOMAIN` (Let's Encrypt, free). Because the website and the API share one address, there is no CORS problem and no mixed-content problem. Real HTTPS is also what you want before real users type their email and password.
+
+**Step 7: test**
+
+Open `https://YOUR-DOMAIN/health`, then register with your own email and complete the code step.
+
+**Notes**
+
+- `ForwardedHeaders` are not configured in `Program.cs`. If you add HTTPS redirection logic behind nginx, add `app.UseForwardedHeaders()` for `X-Forwarded-Proto`.
+- SignalR keeps connections in one server's memory. Run **one** API server for the demo. Running several needs sticky sessions or a Redis backplane.
+- Back up the RDS instance and the photo folder (Huawei **CBR** backup service, or RDS automated backups).
+- **GaussDB / TaurusDB** are Huawei's own databases. They do not speak SQL Server, so using them means changing the EF Core provider, rewriting the SQL Server-specific compatibility SQL in `DatabaseSeeder.cs`, and re-testing everything. Treat that as a later improvement, not part of the first move.
 
 ---
 
