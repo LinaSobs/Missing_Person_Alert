@@ -85,7 +85,11 @@ builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddScoped<TokenService>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
-builder.Services.AddSingleton<IAppEmailSender, SmtpEmailSender>();
+builder.Services.AddHttpClient();
+if (string.Equals(builder.Configuration["Email:Provider"], "Brevo", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IAppEmailSender, BrevoEmailSender>();
+else
+    builder.Services.AddSingleton<IAppEmailSender, SmtpEmailSender>();
 builder.Services.AddScoped<EmailVerificationService>();
 builder.Services.AddScoped<PhotoStorageService>();
 builder.Services.AddCors(options =>

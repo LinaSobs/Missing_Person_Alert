@@ -36,6 +36,15 @@ services:
         sync: false
       - key: SeedAdmin__Password
         sync: false
+      # Verification emails. Render's free tier blocks SMTP ports, so the Brevo web API is used. See docs/DEPLOY_RENDER_HUAWEI.md.
+      - key: Email__Provider
+        value: Brevo
+      - key: Email__ApiKey
+        sync: false
+      - key: Email__FromAddress
+        sync: false
+      - key: Email__FromName
+        value: Tholana
       # The exact address of the website below, for example https://tholana-web.onrender.com (no trailing slash).
       - key: AllowedOrigins__0
         sync: false
