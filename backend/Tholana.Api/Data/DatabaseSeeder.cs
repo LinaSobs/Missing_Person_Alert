@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Tholana.Api.Models;
 
 namespace Tholana.Api.Data;
@@ -41,7 +42,8 @@ public static class DatabaseSeeder
             : DatabaseMigrationSafety.SqlServerInitialMigrationId;
         var appliedMigrations = await database.Database.GetAppliedMigrationsAsync();
         var hasAppliedInitialMigration = appliedMigrations.Contains(initialMigrationId, StringComparer.Ordinal);
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<DatabaseSeeder>>();
+        var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
+        var logger = loggerFactory.CreateLogger("Tholana.Api.Data.DatabaseSeeder");
 
         if (DatabaseMigrationSafety.ShouldApplyMigrations(databaseHasTables, hasAppliedInitialMigration))
         {
