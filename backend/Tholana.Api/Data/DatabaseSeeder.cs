@@ -31,13 +31,24 @@ public static class DatabaseSeeder
             await creator.CreateAsync();
         }
 
-        // Never apply InitialCreate over tables created by EnsureCreatedAsync. Such databases
-        // must be backed up, checked against the initial schema, and explicitly baselined first.
+        // Never apply InitialCreate over tables created by EnsureCreatedAsync. Existing databases
+        // without migration history remain in legacy mode until an operator explicitly baselines
+        // them after a backup and schema comparison. This keeps an existing deployment available.
         var databaseHasTables = await creator.HasTablesAsync();
         var hasAppliedMigrations = (await database.Database.GetAppliedMigrationsAsync()).Any();
-        DatabaseMigrationSafety.EnsureCanApplyMigrations(databaseHasTables, hasAppliedMigrations);
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<DatabaseSeeder>>();
 
-        await database.Database.MigrateAsync();
+        if (DatabaseMigrationSafety.ShouldApplyMigrations(databaseHasTables, hasAppliedMigrations))
+        {
+            await database.Database.MigrateAsync();
+        }
+        else
+        {
+            logger.LogWarning(
+                "The database contains tables but no EF Core migration history. " +
+                "Migrations were skipped; the database remains in legacy mode. " +
+                "Back up and baseline it using docs/DATABASE_MIGRATIONS.md before relying on future schema migrations.");
+        }
 
         // Create application roles when they do not already exist.
         var roleManager = scope.ServiceProvider
