@@ -94,6 +94,14 @@ public sealed class AuthController(
                     Notes = "Email address verified with a one-time code.", CreatedAt = DateTimeOffset.UtcNow
                 });
                 await database.SaveChangesAsync(cancellationToken);
+                var verifiedRoles = await userManager.GetRolesAsync(user);
+                if (MfaRolePolicy.RequiresMfa(verifiedRoles))
+                    return Ok(new
+                    {
+                        requiresLogin = true,
+                        email = user.Email,
+                        message = "Your email is verified. Please sign in again to complete the required security check."
+                    });
                 return Ok(await tokenService.CreateResponseAsync(user));
 
             case VerifyOutcome.Expired:
@@ -224,13 +232,93 @@ public sealed class AuthController(
         return Ok(new { message = "Your password has been reset. You can now sign in with your new password." });
     }
 
+    [HttpPost("mfa/setup")]
+    [EnableRateLimiting("emailcode")]
+    public async Task<IActionResult> SetupMfa(MfaSetupRequest request)
+    {
+        var user = await GetMfaSetupUserAsync(request.Email, request.SetupToken);
+        if (user is null)
+            return Unauthorized(new { message = "This MFA setup session is invalid or has expired. Sign in again to restart setup." });
+
+        var sharedKey = await userManager.GetAuthenticatorKeyAsync(user);
+        if (string.IsNullOrWhiteSpace(sharedKey))
+        {
+            var resetResult = await userManager.ResetAuthenticatorKeyAsync(user);
+            if (!resetResult.Succeeded)
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new { message = "We could not start authenticator setup. Please sign in and try again." });
+            sharedKey = await userManager.GetAuthenticatorKeyAsync(user);
+        }
+
+        if (string.IsNullOrWhiteSpace(sharedKey))
+            return StatusCode(StatusCodes.Status500InternalServerError,
+                new { message = "We could not create an authenticator setup key. Please try again." });
+
+        var label = Uri.EscapeDataString($"Tholana:{user.Email}");
+        var issuer = Uri.EscapeDataString("Tholana");
+        var authenticatorUri =
+            $"otpauth://totp/{label}?secret={Uri.EscapeDataString(sharedKey)}&issuer={issuer}&digits=6&period=30";
+
+        return Ok(new
+        {
+            email = user.Email,
+            sharedKey,
+            authenticatorUri,
+            message = "Add Tholana to your authenticator app, then enter the six-digit code to enable MFA."
+        });
+    }
+
+    [HttpPost("mfa/enable")]
+    [EnableRateLimiting("emailcode")]
+    public async Task<IActionResult> EnableMfa(EnableMfaRequest request, CancellationToken cancellationToken)
+    {
+        var user = await GetMfaSetupUserAsync(request.Email, request.SetupToken);
+        if (user is null)
+            return Unauthorized(new { message = "This MFA setup session is invalid or has expired. Sign in again to restart setup." });
+
+        var validCode = await userManager.VerifyTwoFactorTokenAsync(
+            user,
+            TokenOptions.DefaultAuthenticatorProvider,
+            request.Code.Trim());
+
+        if (!validCode)
+            return BadRequest(new { message = "That authenticator code is not valid. Check your device clock and try the current code again." });
+
+        var enabled = await userManager.SetTwoFactorEnabledAsync(user, true);
+        if (!enabled.Succeeded)
+            return BadRequest(new { message = "MFA could not be enabled. Please try again." });
+
+        var recoveryCodes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+        await userManager.UpdateSecurityStampAsync(user);
+
+        database.AuditLogs.Add(new AuditLog
+        {
+            ActorUserId = user.Id,
+            Action = "MfaEnabled",
+            EntityType = "User",
+            EntityId = user.Id,
+            Notes = "Authenticator-app multi-factor authentication enabled; recovery codes generated.",
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await database.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("MFA enabled for privileged user {UserId}.", user.Id);
+        return Ok(new
+        {
+            message = "Multi-factor authentication is enabled. Save these recovery codes somewhere secure; they are shown only once.",
+            recoveryCodes = recoveryCodes?.ToArray() ?? Array.Empty<string>()
+        });
+    }
+
     [HttpPost("login")]
+    [EnableRateLimiting("emailcode")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var user = await userManager.FindByEmailAsync(request.Email.Trim());
         if (user is null)
             return Unauthorized(new { message = "Incorrect password or email." });
+
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (signInResult.IsLockedOut)
             return Unauthorized(new { message = "This account is temporarily locked. Try again later." });
@@ -248,13 +336,81 @@ public sealed class AuthController(
             });
         }
 
+        var roles = await userManager.GetRolesAsync(user);
+        if (MfaRolePolicy.RequiresMfa(roles))
+        {
+            if (!user.TwoFactorEnabled)
+            {
+                var setupToken = await userManager.GenerateUserTokenAsync(
+                    user,
+                    TokenOptions.DefaultProvider,
+                    "TholanaMfaSetup");
+
+                return Ok(new
+                {
+                    requiresMfaSetup = true,
+                    email = user.Email,
+                    setupToken,
+                    message = "Moderator and administrator accounts must enable multi-factor authentication before signing in."
+                });
+            }
+
+            var code = request.MfaCode?.Trim();
+            if (string.IsNullOrWhiteSpace(code))
+                return Ok(new
+                {
+                    requiresMfaCode = true,
+                    email = user.Email,
+                    message = "Enter the six-digit code from your authenticator app, or use one of your recovery codes."
+                });
+
+            var validMfa = code.Length == 6 && code.All(char.IsDigit)
+                ? await userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code)
+                : (await userManager.RedeemTwoFactorRecoveryCodeAsync(user, code)).Succeeded;
+
+            if (!validMfa)
+                return Unauthorized(new
+                {
+                    requiresMfaCode = true,
+                    message = "That authenticator or recovery code is incorrect or has already been used. Try again."
+                });
+        }
+
         database.AuditLogs.Add(new AuditLog
         {
-            ActorUserId = user.Id, Action = "UserSignedIn", EntityType = "User", EntityId = user.Id,
-            Notes = "Successful sign-in.", CreatedAt = DateTimeOffset.UtcNow
+            ActorUserId = user.Id,
+            Action = "UserSignedIn",
+            EntityType = "User",
+            EntityId = user.Id,
+            Notes = MfaRolePolicy.RequiresMfa(roles)
+                ? "Successful sign-in with multi-factor authentication."
+                : "Successful sign-in.",
+            CreatedAt = DateTimeOffset.UtcNow
         });
         await database.SaveChangesAsync(cancellationToken);
         return Ok(await tokenService.CreateResponseAsync(user));
+    }
+
+    private async Task<AppUser?> GetMfaSetupUserAsync(string email, string setupToken)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(setupToken))
+            return null;
+
+        var user = await userManager.FindByEmailAsync(email.Trim());
+        if (user is null || !user.EmailConfirmed || user.TwoFactorEnabled)
+            return null;
+
+        var roles = await userManager.GetRolesAsync(user);
+        if (!MfaRolePolicy.RequiresMfa(roles))
+            return null;
+
+        var validToken = await userManager.VerifyUserTokenAsync(
+            user,
+            TokenOptions.DefaultProvider,
+            "TholanaMfaSetup",
+            setupToken);
+
+        return validToken ? user : null;
     }
 
     private async Task<bool> TrySendCodeAsync(AppUser user, CancellationToken cancellationToken)

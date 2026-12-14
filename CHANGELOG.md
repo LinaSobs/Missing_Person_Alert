@@ -37,6 +37,7 @@ This log records the major feature and quality changes made to the project. It d
 
 - Added separate member/reporter and moderator/administrator dashboards.
 - Added ASP.NET Core Identity role-based authorization and JWT authentication.
+- Required authenticator-app multi-factor sign-in for moderators and administrators, with one-time recovery codes and audit logging.
 - Removed hardcoded administrator credentials from frontend code and committed documentation. Browser-local mode now authenticates only accounts registered in that browser; privileged review workflows require API mode with an administrator configured securely on the server.
 - Added an Administrator-only Audit Trail tab with search, action filtering and pagination.
 - Added audit entries for reporting, editing, moderation, status changes, sightings, account events and area subscriptions where supported.

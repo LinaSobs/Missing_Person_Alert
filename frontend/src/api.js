@@ -379,6 +379,26 @@ export async function getCaseDetails(id, token) {
   return asPublicCase(item);
 }
 
+export async function startMfaSetup({ email, setupToken }) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Multi-factor authentication requires the live Tholana API.');
+  }
+  return request('/api/auth/mfa/setup', {
+    method: 'POST',
+    body: JSON.stringify({ email, setupToken })
+  });
+}
+
+export async function enableMfa({ email, setupToken, code }) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Multi-factor authentication requires the live Tholana API.');
+  }
+  return request('/api/auth/mfa/enable', {
+    method: 'POST',
+    body: JSON.stringify({ email, setupToken, code })
+  });
+}
+
 export async function requestPasswordReset({ email }) {
   if (LOCAL_DATA_MODE) {
     throw new Error('Password recovery requires the live Tholana API. Disable browser-local demo mode and try again.');
@@ -455,11 +475,11 @@ export async function resendVerificationCode({ email }) {
   });
 }
 
-export async function loginAccount({ email, password }) {
+export async function loginAccount({ email, password, mfaCode = null }) {
   if (!LOCAL_DATA_MODE) {
     return request('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, mfaCode })
     });
   }
 

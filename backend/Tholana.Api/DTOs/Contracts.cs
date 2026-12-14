@@ -15,6 +15,7 @@ public sealed class LoginRequest
 {
     [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
     [Required, StringLength(100, MinimumLength = 8)] public string Password { get; set; } = string.Empty;
+    [StringLength(30, MinimumLength = 6)] public string? MfaCode { get; set; }
 }
 
 public sealed class VerifyEmailRequest
@@ -38,6 +39,19 @@ public sealed class ResetPasswordRequest
     [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
     [Required, StringLength(4096, MinimumLength = 20)] public string Token { get; set; } = string.Empty;
     [Required, StringLength(100, MinimumLength = 8)] public string NewPassword { get; set; } = string.Empty;
+}
+
+public sealed class MfaSetupRequest
+{
+    [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
+    [Required, StringLength(4096, MinimumLength = 20)] public string SetupToken { get; set; } = string.Empty;
+}
+
+public sealed class EnableMfaRequest
+{
+    [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
+    [Required, StringLength(4096, MinimumLength = 20)] public string SetupToken { get; set; } = string.Empty;
+    [Required, RegularExpression(@"^\d{6}$")] public string Code { get; set; } = string.Empty;
 }
 
 public sealed record UserDto(string Id, string DisplayName, string Email, IReadOnlyList<string> Roles);
