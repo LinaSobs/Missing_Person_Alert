@@ -7,6 +7,14 @@ Tholana now keeps one shared EF Core model and two separate migration histories:
 
 Do not create a migration in only one provider project. Every future model change must be scaffolded and reviewed for **both** providers.
 
+## Generated initial migration identifiers
+
+- SQL Server: `20261214034434_InitialCreate`
+- MySQL: `20261214034438_InitialCreate`
+- EF Core model snapshot product version: `10.0.16`
+
+Use these exact identifiers when comparing or baselining this initial release. If these migrations are ever regenerated or squashed, update this section from the generated file names and snapshots.
+
 ## New, empty database
 
 1. Create the database (or let the configured database account create it, if it has that permission).
