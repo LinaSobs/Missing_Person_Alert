@@ -1,0 +1,68 @@
+name: Build and test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Build ASP.NET Core API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore backend dependencies
+        run: dotnet restore backend/Tholana.Api/Tholana.Api.csproj
+
+      - name: Build backend
+        run: dotnet build backend/Tholana.Api/Tholana.Api.csproj --configuration Release --no-restore
+
+      - name: Run backend tests when test projects exist
+        shell: bash
+        run: |
+          mapfile -t test_projects < <(find backend -type f -name '*Tests.csproj' -print)
+          if [ "${#test_projects[@]}" -eq 0 ]; then
+            echo "No backend test project exists yet. Backend compilation was successful."
+          else
+            for project in "${test_projects[@]}"; do
+              dotnet test "$project" --configuration Release
+            done
+          fi
+
+  frontend:
+    name: Build React frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Build frontend
+        run: npm run build --prefix frontend
