@@ -35,6 +35,28 @@ jobs:
       - name: Build backend
         run: dotnet build backend/Tholana.Api/Tholana.Api.csproj --configuration Release --no-restore
 
+
+      - name: Install EF Core CLI
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.16
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Validate SQL Server migration assembly
+        run: |
+          dotnet ef migrations script \
+            --project backend/Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj \
+            --startup-project backend/Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj \
+            --context TholanaDbContext \
+            --output /tmp/tholana-sqlserver-migrations.sql
+
+      - name: Validate MySQL migration assembly
+        run: |
+          dotnet ef migrations script \
+            --project backend/Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj \
+            --startup-project backend/Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj \
+            --context TholanaDbContext \
+            --output /tmp/tholana-mysql-migrations.sql
+
       - name: Run backend tests when test projects exist
         shell: bash
         run: |

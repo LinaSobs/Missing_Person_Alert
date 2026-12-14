@@ -121,12 +121,13 @@ Keep screenshots of: the RDS instance in the Huawei Cloud console (name, engine,
 - The usual SMTP ports are blocked, which is why email uses Brevo's web API.
 - Check Render's free-tier page for current limits.
 
-## 9. Changing the code later (important)
+## 9. Database migrations (important)
 
-The app creates its tables the first time it starts on an **empty** database. It does not change existing tables. If you add a new table or column in a later version, either:
+The API applies provider-specific EF Core migrations to new empty databases and to databases that already have migration history. Read `docs/DATABASE_MIGRATIONS.md` before deployment.
 
-- for test data: drop and recreate the `tholana` database (section 3) and redeploy, or
-- for data you want to keep: switch to EF Core migrations (see `docs/ADDING_FEATURES.md`, item 13).
+- A brand-new empty database is created from the selected provider's migration set.
+- A database previously created with `EnsureCreatedAsync` has no matching EF InitialCreate migration record. The API logs a warning and stays in legacy mode without changing its schema. Back it up, verify its schema, and baseline the initial migration exactly as described in the migration guide before relying on future schema migrations.
+- Never drop or recreate a production database to introduce migrations.
 
 ## 10. Troubleshooting
 

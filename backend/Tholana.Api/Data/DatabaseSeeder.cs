@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Tholana.Api.Models;
 
 namespace Tholana.Api.Data;
@@ -23,79 +25,37 @@ public static class DatabaseSeeder
         var database = scope.ServiceProvider
             .GetRequiredService<TholanaDbContext>();
 
-        // Create the database if it does not already exist.
-        await database.Database.EnsureCreatedAsync();
+        // Create the database itself if it does not exist yet. Migrations create its schema.
+        var creator = database.Database.GetService<IRelationalDatabaseCreator>();
+        if (!await creator.ExistsAsync())
+        {
+            await creator.CreateAsync();
+        }
 
-        // Ensure older local coursework databases have the optional
-        // sighting map-coordinate and contact-publication columns.
-        // These statements do nothing when the columns already exist.
-        // This compatibility SQL is T-SQL, so it only runs on SQL Server. A new MySQL database is
-        // created complete by EnsureCreated above.
-        if (database.Database.IsSqlServer())
-            await database.Database.ExecuteSqlRawAsync("""
-            IF OBJECT_ID(N'dbo.Sightings', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.Sightings', N'SightingLatitude') IS NULL
-                ALTER TABLE dbo.Sightings ADD SightingLatitude float NULL;
+        // Never apply InitialCreate over tables created by EnsureCreatedAsync. Existing databases
+        // without migration history remain in legacy mode until an operator explicitly baselines
+        // them after a backup and schema comparison. This keeps an existing deployment available.
+        var databaseHasTables = await creator.HasTablesAsync();
+        var databaseProvider = configuration["Database:Provider"] ?? "SqlServer";
+        var initialMigrationId = databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase)
+            ? DatabaseMigrationSafety.MySqlInitialMigrationId
+            : DatabaseMigrationSafety.SqlServerInitialMigrationId;
+        var appliedMigrations = await database.Database.GetAppliedMigrationsAsync();
+        var hasAppliedInitialMigration = appliedMigrations.Contains(initialMigrationId, StringComparer.Ordinal);
+        var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
+        var logger = loggerFactory.CreateLogger("Tholana.Api.Data.DatabaseSeeder");
 
-            IF OBJECT_ID(N'dbo.Sightings', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.Sightings', N'SightingLongitude') IS NULL
-                ALTER TABLE dbo.Sightings ADD SightingLongitude float NULL;
-
-            IF OBJECT_ID(N'dbo.MissingPersonCases', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.MissingPersonCases', N'PublishContactDetails') IS NULL
-                ALTER TABLE dbo.MissingPersonCases
-                ADD PublishContactDetails bit NOT NULL
-                CONSTRAINT DF_MissingPersonCases_PublishContactDetails
-                DEFAULT (0);
-
-            -- Email verification columns. Accounts that already exist are marked as verified so
-            -- that nobody is locked out; only accounts created after this update must verify.
-            IF OBJECT_ID(N'dbo.AspNetUsers', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.AspNetUsers', N'VerificationCodeHash') IS NULL
-            BEGIN
-                ALTER TABLE dbo.AspNetUsers ADD
-                    VerificationCodeHash nvarchar(256) NULL,
-                    VerificationCodeExpiresAt datetimeoffset NULL,
-                    VerificationAttempts int NOT NULL
-                        CONSTRAINT DF_AspNetUsers_VerificationAttempts DEFAULT (0),
-                    VerificationSentAt datetimeoffset NULL;
-
-                UPDATE dbo.AspNetUsers SET EmailConfirmed = 1;
-            END
-
-            -- Requests from reporters or moderators to change an approved case.
-            IF OBJECT_ID(N'dbo.CaseUpdateRequests', N'U') IS NULL
-                CREATE TABLE dbo.CaseUpdateRequests (
-                    Id int IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                    CaseId int NOT NULL,
-                    RequestType nvarchar(30) NOT NULL,
-                    Note nvarchar(1000) NOT NULL,
-                    EvidenceNote nvarchar(500) NULL,
-                    Status nvarchar(30) NOT NULL,
-                    RequestedByUserId nvarchar(450) NOT NULL,
-                    CreatedAt datetimeoffset NOT NULL,
-                    FirstReviewerUserId nvarchar(450) NULL,
-                    FirstReviewedAt datetimeoffset NULL,
-                    FinalReviewerUserId nvarchar(450) NULL,
-                    ReviewedAt datetimeoffset NULL,
-                    DecisionReason nvarchar(500) NULL,
-                    CONSTRAINT FK_CaseUpdateRequests_MissingPersonCases FOREIGN KEY (CaseId) REFERENCES dbo.MissingPersonCases (Id)
-                );
-
-            -- SAPS case number on reports.
-            IF OBJECT_ID(N'dbo.MissingPersonCases', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.MissingPersonCases', N'SapsCaseNumber') IS NULL
-                ALTER TABLE dbo.MissingPersonCases ADD SapsCaseNumber nvarchar(40) NULL;
-
-            -- Photos kept in the database (PhotoStorage:Mode = Database).
-            IF OBJECT_ID(N'dbo.StoredPhotos', N'U') IS NULL
-                CREATE TABLE dbo.StoredPhotos (
-                    StorageKey nvarchar(100) NOT NULL PRIMARY KEY,
-                    ContentType nvarchar(100) NOT NULL,
-                    Content varbinary(max) NOT NULL,
-                    CreatedAt datetimeoffset NOT NULL
-                );
-            """);
+        if (DatabaseMigrationSafety.ShouldApplyMigrations(databaseHasTables, hasAppliedInitialMigration))
+        {
+            await database.Database.MigrateAsync();
+        }
+        else
+        {
+            logger.LogWarning(
+                "The database contains tables but no EF Core migration history. " +
+                "Migrations were skipped; the database remains in legacy mode. " +
+                "Back up and baseline it using docs/DATABASE_MIGRATIONS.md before relying on future schema migrations.");
+        }
 
         // Create application roles when they do not already exist.
         var roleManager = scope.ServiceProvider

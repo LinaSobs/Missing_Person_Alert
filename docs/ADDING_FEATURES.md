@@ -122,15 +122,11 @@ Only after legal and privacy sign-off. Moderators only. Never public.
 
 ## 13. EF Core migrations (instead of EnsureCreated)
 
-**Steps**
+**Implemented:** Tholana now keeps provider-specific EF Core migration sets for local SQL Server and Huawei Cloud MySQL. See `docs/DATABASE_MIGRATIONS.md` before applying migrations, especially the required baseline procedure for databases originally created by `EnsureCreatedAsync`.
 
-1. `dotnet tool install --global dotnet-ef`.
-2. In `backend/Tholana.Api` run `dotnet ef migrations add Initial` (set `Database__Provider` for the database you target first).
-3. In `Data/DatabaseSeeder.cs`, replace `EnsureCreated` with `Database.MigrateAsync()` and remove the compatibility SQL.
-4. From then on, each model change is `dotnet ef migrations add Name`, and the app applies it at startup.
+For future model changes, create a migration in **both** projects with the same name, review both generated migration files and model snapshots, and test on disposable SQL Server and MySQL databases. Never run the initial-create migration against an existing database unless it has first been backed up, its schema has been verified to match, and the migration history has been baselined.
 
-Migrations are provider specific. If you use both SQL Server locally and MySQL in production, keep one migrations set per provider, or use MySQL in both places.
-**Commit:** `chore(db): switch to EF Core migrations`
+**Commit:** `chore(db): switch to provider-specific EF Core migrations`
 
 ## 14. Automated tests
 

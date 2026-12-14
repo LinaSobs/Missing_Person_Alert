@@ -6,6 +6,8 @@ WORKDIR /src
 # Copy project files first so Docker can cache the NuGet restore layer.
 COPY Tholana.Api/Tholana.Api.csproj Tholana.Api/
 COPY Tholana.Persistence/Tholana.Persistence.csproj Tholana.Persistence/
+COPY Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj Tholana.Migrations.SqlServer/
+COPY Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj Tholana.Migrations.MySql/
 RUN dotnet restore Tholana.Api/Tholana.Api.csproj
 
 COPY . .
