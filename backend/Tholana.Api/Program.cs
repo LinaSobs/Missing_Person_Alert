@@ -78,7 +78,12 @@ builder.Services.AddIdentityCore<AppUser>(options =>
 })
 .AddRoles<IdentityRole>()
 .AddEntityFrameworkStores<TholanaDbContext>()
-.AddSignInManager();
+.AddSignInManager()
+.AddDefaultTokenProviders();
+
+// Password-reset links are short-lived and are invalidated after the password is changed.
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+    options.TokenLifespan = TimeSpan.FromHours(1));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
