@@ -35,10 +35,15 @@ public static class DatabaseSeeder
         // without migration history remain in legacy mode until an operator explicitly baselines
         // them after a backup and schema comparison. This keeps an existing deployment available.
         var databaseHasTables = await creator.HasTablesAsync();
-        var hasAppliedMigrations = (await database.Database.GetAppliedMigrationsAsync()).Any();
+        var databaseProvider = configuration["Database:Provider"] ?? "SqlServer";
+        var initialMigrationId = databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase)
+            ? DatabaseMigrationSafety.MySqlInitialMigrationId
+            : DatabaseMigrationSafety.SqlServerInitialMigrationId;
+        var appliedMigrations = await database.Database.GetAppliedMigrationsAsync();
+        var hasAppliedInitialMigration = appliedMigrations.Contains(initialMigrationId, StringComparer.Ordinal);
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<DatabaseSeeder>>();
 
-        if (DatabaseMigrationSafety.ShouldApplyMigrations(databaseHasTables, hasAppliedMigrations))
+        if (DatabaseMigrationSafety.ShouldApplyMigrations(databaseHasTables, hasAppliedInitialMigration))
         {
             await database.Database.MigrateAsync();
         }
