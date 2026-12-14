@@ -6,17 +6,13 @@ namespace Tholana.Api.Data;
 /// </summary>
 public static class DatabaseMigrationSafety
 {
-    public static void EnsureCanApplyMigrations(
+    /// <summary>
+    /// Migrations are safe to apply to an empty database or a database that
+    /// already records at least one migration. Existing untracked schemas stay
+    /// in legacy mode until an operator has explicitly baselined them.
+    /// </summary>
+    public static bool ShouldApplyMigrations(
         bool databaseHasTables,
         bool hasAppliedMigrations)
-    {
-        if (databaseHasTables && !hasAppliedMigrations)
-        {
-            throw new InvalidOperationException(
-                "Tholana found existing database tables but no EF Core migration history. " +
-                "Automatic migrations were stopped to protect existing data. " +
-                "Back up the database, verify its schema against the InitialCreate migration, " +
-                "and follow docs/DATABASE_MIGRATIONS.md to baseline it. Do not drop the database.");
-        }
-    }
+        => !databaseHasTables || hasAppliedMigrations;
 }
