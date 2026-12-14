@@ -113,7 +113,10 @@ builder.Services.AddSignalR();
 builder.Services.AddScoped<TokenService>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.AddHttpClient();
-if (string.Equals(builder.Configuration["Email:Provider"], "Brevo", StringComparison.OrdinalIgnoreCase))
+var emailProvider = builder.Configuration["Email:Provider"];
+if (string.Equals(emailProvider, "Mailjet", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IAppEmailSender, MailjetEmailSender>();
+else if (string.Equals(emailProvider, "Brevo", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IAppEmailSender, BrevoEmailSender>();
 else
     builder.Services.AddSingleton<IAppEmailSender, SmtpEmailSender>();
