@@ -31,11 +31,25 @@ builder.Services.AddDbContext<TholanaDbContext>(options =>
     {
         // A fixed server version avoids a connection attempt while the app is starting.
         var mySqlVersion = Version.Parse(builder.Configuration["Database:MySqlVersion"] ?? "8.0.36");
-        options.UseMySql(connectionString, new MySqlServerVersion(mySqlVersion), mySql => mySql.EnableRetryOnFailure(3));
+        options.UseMySql(
+            connectionString,
+            new MySqlServerVersion(mySqlVersion),
+            mySql =>
+            {
+                mySql.MigrationsAssembly("Tholana.Migrations.MySql");
+                mySql.EnableRetryOnFailure(3);
+            });
+    }
+    else if (databaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
+    {
+        options.UseSqlServer(
+            connectionString,
+            sqlServer => sqlServer.MigrationsAssembly("Tholana.Migrations.SqlServer"));
     }
     else
     {
-        options.UseSqlServer(connectionString);
+        throw new InvalidOperationException(
+            $"Unsupported Database:Provider '{databaseProvider}'. Use 'SqlServer' or 'MySql'.");
     }
 });
 builder.Services.AddIdentityCore<AppUser>(options =>
