@@ -92,7 +92,9 @@ public sealed class MailjetEmailSender(
             throw new InvalidOperationException("Mailjet returned an unreadable response.");
         }
 
-        if (result?.Messages is not { Count: > 0 } messages ||
+        var messages = result?.Messages;
+        if (messages is null ||
+            messages.Count == 0 ||
             messages.Any(message => !string.Equals(message.Status, "success", StringComparison.OrdinalIgnoreCase)))
         {
             logger.LogError(
