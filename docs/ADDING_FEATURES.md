@@ -14,15 +14,12 @@ Each item says what to build, where it fits in the code, how to test it, and a s
 
 ## 1. Multi-factor sign-in for moderators and administrators
 
-**Why:** moderators see sensitive data. A stolen password must not be enough.
-**Steps**
+**Implemented:** Moderator and Administrator accounts must enable authenticator-app MFA before receiving a normal sign-in token. Setup is initiated only after a correct password and uses an ASP.NET Core Identity setup token. The user enters the shared key in an authenticator app and confirms setup with a six-digit time-based code. Ten one-time recovery codes are generated and shown once. Subsequent privileged sign-ins require either a valid authenticator code or an unused recovery code. Member accounts continue to use password-only sign-in.
 
-1. In `Program.cs`, add `.AddDefaultTokenProviders()` to the Identity setup.
-2. Add endpoints under `api/auth/mfa`: `setup` (calls `userManager.GetAuthenticatorKeyAsync`, creating one with `ResetAuthenticatorKeyAsync` if empty, and returns an `otpauth://` link), and `enable` (checks the 6-digit code with `userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code)` and then `SetTwoFactorEnabledAsync(user, true)`).
-3. In `AuthController.Login`, after the password check, if the user is a Moderator or Administrator and has no two-factor set up, return `requiresMfaSetup`. If it is set up, require a `mfaCode` and verify it before issuing the token.
-4. In the website, add a code box to the sign-in form, and a setup screen that shows the key (and a QR code if you add the `qrcode` npm package). Users scan it with an authenticator app.
+**Security notes:** MFA setup and login endpoints use the existing per-IP rate limit. The setup token is invalidated when MFA is enabled by updating the Identity security stamp. The authenticator key and recovery codes are stored through ASP.NET Core Identity; no new database migration is required. Successful MFA setup and privileged sign-ins are audited.
 
-**Test:** a moderator cannot sign in without the code, and a wrong code is refused and counted by the lockout.
+**Test:** verify that Moderator and Administrator accounts cannot receive a normal token before MFA is enabled; valid authenticator codes and recovery codes allow sign-in; invalid/reused recovery codes are refused; Member sign-in remains unchanged.
+
 **Commit:** `feat(auth): require authenticator-app codes for moderators and administrators`
 
 ## 2. Password reset by email
