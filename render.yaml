@@ -1,6 +1,6 @@
-# Render Blueprint: creates the API (Docker web service) and the website (static site).
-# Dashboard: New > Blueprint > pick this GitHub repository.
-# Values marked "sync: false" are asked for in the dashboard and are never stored in Git.
+# Render Blueprint: Tholana API, React website, and its existing Render Postgres database.
+# The tholana-db database was created separately in the Render workspace.
+# Render supplies its private connection URL through fromDatabase; no DB secret is committed.
 services:
   - type: web
     name: tholana-api
@@ -13,15 +13,13 @@ services:
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
-      # The database is Huawei Cloud RDS for MySQL. See docs/DEPLOY_RENDER_HUAWEI.md.
       - key: Database__Provider
-        value: MySql
-      - key: Database__MySqlVersion
-        value: "8.0.36"
-      # Server=<RDS public address>;Port=3306;Database=tholana;User=<user>;Password=<password>;SslMode=Required
-      - key: ConnectionStrings__DefaultConnection
-        sync: false
-      # Render wipes the disk on every restart, so photos are kept in the database instead.
+        value: PostgreSql
+      - key: Database__PostgreSqlConnectionString
+        fromDatabase:
+          name: tholana-db
+          property: connectionString
+      # Render's filesystem is ephemeral, so report photos are stored in PostgreSQL.
       - key: PhotoStorage__Mode
         value: Database
       - key: Jwt__Issuer
@@ -30,13 +28,13 @@ services:
         value: Tholana.Frontend
       - key: Jwt__SigningKey
         generateValue: true
+      # Admin seeding stays disabled until the owner adds credentials in the Render dashboard.
       - key: SeedAdmin__Enabled
-        value: "true"
+        value: "false"
       - key: SeedAdmin__Email
         sync: false
       - key: SeedAdmin__Password
         sync: false
-      # Verification emails. Render's free tier blocks SMTP ports, so the Brevo web API is used. See docs/DEPLOY_RENDER_HUAWEI.md.
       - key: Email__Provider
         value: Brevo
       - key: Email__ApiKey
@@ -45,9 +43,8 @@ services:
         sync: false
       - key: Email__FromName
         value: Tholana
-      # The exact address of the website below, for example https://tholana-web.onrender.com (no trailing slash).
       - key: AllowedOrigins__0
-        sync: false
+        value: https://tholana-web-t8bz.onrender.com
 
   - type: web
     name: tholana-web
@@ -63,6 +60,5 @@ services:
         value: "22"
       - key: VITE_USE_LOCAL_DATA
         value: "false"
-      # The address of the API above, for example https://tholana-api.onrender.com (no trailing slash).
       - key: VITE_API_BASE_URL
-        sync: false
+        value: https://tholana-api-t8bz.onrender.com

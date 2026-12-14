@@ -35,7 +35,6 @@ jobs:
       - name: Build backend
         run: dotnet build backend/Tholana.Api/Tholana.Api.csproj --configuration Release --no-restore
 
-
       - name: Install EF Core CLI
         run: |
           dotnet tool install --global dotnet-ef --version 10.0.16
@@ -57,17 +56,16 @@ jobs:
             --context TholanaDbContext \
             --output /tmp/tholana-mysql-migrations.sql
 
-      - name: Run backend tests when test projects exist
-        shell: bash
+      - name: Validate PostgreSQL migration assembly
         run: |
-          mapfile -t test_projects < <(find backend -type f -name '*Tests.csproj' -print)
-          if [ "${#test_projects[@]}" -eq 0 ]; then
-            echo "No backend test project exists yet. Backend compilation was successful."
-          else
-            for project in "${test_projects[@]}"; do
-              dotnet test "$project" --configuration Release
-            done
-          fi
+          dotnet ef migrations script \
+            --project backend/Tholana.Migrations.PostgreSql/Tholana.Migrations.PostgreSql.csproj \
+            --startup-project backend/Tholana.Migrations.PostgreSql/Tholana.Migrations.PostgreSql.csproj \
+            --context TholanaDbContext \
+            --output /tmp/tholana-postgresql-migrations.sql
+
+      - name: Run backend tests
+        run: dotnet test backend/Tholana.Api.Tests/Tholana.Api.Tests.csproj --configuration Release
 
   frontend:
     name: Build React frontend

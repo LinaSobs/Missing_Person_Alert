@@ -43,6 +43,8 @@ This log records the major feature and quality changes made to the project. It d
 
 ## Data and configuration
 
+- Added PostgreSQL as a third EF Core database provider for the Render deployment, with its own migration assembly, migration-safety guard and CI validation. SQL Server and MySQL support remain available.
+
 - Removed preloaded missing-person and sighting examples; new environments start with empty public lists.
 - Added a one-time cleanup for two specifically requested old records in the previous build. The cleanup routine should be removed after it has run and the records have been confirmed deleted.
 - Added backward-compatible SQL checks for optional sighting coordinates and reporter contact-publication consent.

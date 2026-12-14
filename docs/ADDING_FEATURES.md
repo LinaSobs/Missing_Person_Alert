@@ -122,11 +122,11 @@ Only after legal and privacy sign-off. Moderators only. Never public.
 
 ## 13. EF Core migrations (instead of EnsureCreated)
 
-**Implemented:** Tholana now keeps provider-specific EF Core migration sets for local SQL Server and Huawei Cloud MySQL. See `docs/DATABASE_MIGRATIONS.md` before applying migrations, especially the required baseline procedure for databases originally created by `EnsureCreatedAsync`.
+**Implemented:** Tholana uses provider-specific EF Core migration sets for SQL Server, MySQL and PostgreSQL. Render uses PostgreSQL; local development can continue to use SQL Server. MySQL support remains available for Huawei Cloud RDS. See `docs/DATABASE_MIGRATIONS.md` for migration and legacy-database safety rules.
 
-For future model changes, create a migration in **both** projects with the same name, review both generated migration files and model snapshots, and test on disposable SQL Server and MySQL databases. Never run the initial-create migration against an existing database unless it has first been backed up, its schema has been verified to match, and the migration history has been baselined.
+For future model changes, create a migration with the same name in **all three** provider projects, review each generated migration and model snapshot, and test on disposable SQL Server, MySQL and PostgreSQL databases. Never apply InitialCreate to an existing schema without a verified backup, an exact schema comparison and an explicit migration-history baseline.
 
-**Commit:** `chore(db): switch to provider-specific EF Core migrations`
+**Commit:** `feat(db): add PostgreSQL support for Render`
 
 ## 14. Automated tests
 

@@ -28,4 +28,20 @@ public sealed class DatabaseMigrationSafetyTests
             databaseHasTables: true,
             hasAppliedInitialMigration: false));
     }
+
+    [Theory]
+    [InlineData("SqlServer", DatabaseMigrationSafety.SqlServerInitialMigrationId)]
+    [InlineData("MySql", DatabaseMigrationSafety.MySqlInitialMigrationId)]
+    [InlineData("PostgreSql", DatabaseMigrationSafety.PostgreSqlInitialMigrationId)]
+    public void GetInitialMigrationId_ReturnsProviderSpecificId(string provider, string expected)
+    {
+        Assert.Equal(expected, DatabaseMigrationSafety.GetInitialMigrationId(provider));
+    }
+
+    [Fact]
+    public void GetInitialMigrationId_RejectsUnsupportedProvider()
+    {
+        Assert.Throws<NotSupportedException>(
+            () => DatabaseMigrationSafety.GetInitialMigrationId("Oracle"));
+    }
 }

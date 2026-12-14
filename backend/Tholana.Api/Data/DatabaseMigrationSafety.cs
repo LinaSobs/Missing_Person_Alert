@@ -8,6 +8,17 @@ public static class DatabaseMigrationSafety
 {
     public const string SqlServerInitialMigrationId = "20261214034434_InitialCreate";
     public const string MySqlInitialMigrationId = "20261214034438_InitialCreate";
+    public const string PostgreSqlInitialMigrationId = "20261214044952_InitialCreate";
+
+    /// <summary>Returns the generated InitialCreate migration ID for the selected provider.</summary>
+    public static string GetInitialMigrationId(string provider)
+        => provider.ToLowerInvariant() switch
+        {
+            "sqlserver" => SqlServerInitialMigrationId,
+            "mysql" => MySqlInitialMigrationId,
+            "postgresql" => PostgreSqlInitialMigrationId,
+            _ => throw new NotSupportedException($"Unsupported database provider '{provider}'.")
+        };
 
     /// <summary>
     /// Migrations are safe to apply to an empty database or a database that
