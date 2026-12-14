@@ -10,12 +10,12 @@
 
 ## What is new in this version
 
-- **Automatic Tholana case references.** Every new report receives a unique server-generated `MPA-YYYY-XXXXXXXXXXXXXXX` reference. The reference is saved with the report, remains unchanged when edited, and is separate from the optional SAPS case number.
+- **Automatic Tholana case references.** Every new report receives a unique server-generated `MPA-YYYY-XXXXXXXXXXXXXXX` reference. This is the only case reference collected and used by the current version; it remains unchanged when a report is edited. An optional SAPS reference may be considered in the future, after consultation with SAPS.
 
 
 - **Render + Huawei Cloud deployment.** The website, API and PostgreSQL database run on Render. Huawei Cloud Eye (CES) is used for monitoring evidence. Step by step: `docs/DEPLOY_RENDER_HUAWEI.md`.
 - **Reporter updates.** A reporter can say a person is found safe, located or found deceased, add information, or close the report. A moderator must approve it, and Found Deceased needs two different moderators.
-- **Stronger moderation.** A moderator cannot review their own report, must complete an approval checklist, can ask the reporter for more information, and can see the SAPS case number.
+- **Stronger moderation.** A moderator cannot review their own report, must complete an approval checklist and can ask the reporter for more information. Moderation uses the automatically generated Tholana reference.
 - **Photos in the database** so they survive Render restarts, and **email through the Brevo web API** because Render's free tier blocks SMTP ports.
 - **Guides:** `docs/MODERATION_AND_TRUST.md` (how moderators are chosen and how reports are judged), `docs/ADDING_FEATURES.md` (how to add what is missing), and `docs/COMMIT_GUIDE.md` (how to build a real commit history).
 

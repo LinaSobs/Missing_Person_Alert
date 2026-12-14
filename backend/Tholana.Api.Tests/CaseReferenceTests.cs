@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Tholana.Api.Data;
+using Tholana.Api.DTOs;
 using Tholana.Api.Models;
 using Tholana.Api.Services;
 using Xunit;
@@ -67,5 +68,13 @@ public sealed class CaseReferenceTests
         Assert.False(property!.IsNullable);
         Assert.Equal(30, property.GetMaxLength());
         Assert.True(referenceIndex.IsUnique);
+    }
+
+    [Fact]
+    public void CurrentCaseContractsDoNotExposeExternalSapsCaseNumber()
+    {
+        Assert.Null(typeof(CreateMissingPersonRequest).GetProperty("SapsCaseNumber"));
+        Assert.Null(typeof(MyCaseDto).GetProperty("SapsCaseNumber"));
+        Assert.Null(typeof(ModeratorCaseDto).GetProperty("SapsCaseNumber"));
     }
 }

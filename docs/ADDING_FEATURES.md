@@ -90,10 +90,11 @@ public static bool IsValidSouthAfricanId(string id)
 **Test:** upload an ordinary photo (passes) and a test image from Huawei's documentation (flagged).
 **Commit:** `feat(ai): screen uploads with Huawei Cloud Content Moderation`
 
-## 8. OCR for the SAPS case number
+## 8. Future consideration: external SAPS reference
 
-**Steps:** add an "Upload a photo of your SAPS case slip" button in the report form. The API calls Huawei OCR, returns the text it found, and the user **confirms or corrects** the number before it fills the `sapsCaseNumber` field. Never trust OCR output without the user's confirmation.
-**Commit:** `feat(ai): read the SAPS case number from a photo with Huawei OCR`
+The current version uses only the automatically generated Tholana case reference (`MPA-YYYY-...`). Do not collect a SAPS case number or upload police case slips at this stage. After formal discussion with the relevant SAPS station or representatives, the team may consider adding an optional external police reference if it fits the agreed workflow, privacy requirements and permissions. It must not replace the Tholana-generated reference or become a requirement for submitting a report.
+
+**Status:** deferred pending consultation with SAPS; no implementation is included in the current release.
 
 ## 9. Face-comparison triage for moderators (Huawei Face Recognition)
 
