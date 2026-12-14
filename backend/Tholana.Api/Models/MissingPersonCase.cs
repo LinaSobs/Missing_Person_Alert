@@ -1,8 +1,12 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Tholana.Api.Models;
 
 public sealed class MissingPersonCase
 {
     public int Id { get; set; }
+    /// <summary>Required, server-generated reference used to track this Tholana report.</summary>
+    [Required, StringLength(30, MinimumLength = 1)]
     public string CaseReference { get; set; } = string.Empty;
     public string PersonName { get; set; } = string.Empty;
     public int AgeAtDisappearance { get; set; }
