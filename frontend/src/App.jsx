@@ -8,7 +8,7 @@ import {
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import {
   createMissingPersonCase, updateMissingPersonCase, getAlerts, getMyCases, getPendingCases, getPendingSightings, getPublicSightings,
-  loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode,
+  loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode, requestPasswordReset, resetPassword,
   resolveMediaUrl, reviewCase, requestMoreInfo, createCaseUpdateRequest, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
   getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail
 } from './api.js';
@@ -17,6 +17,23 @@ import { UpdateRequestForm, UpdateRequestQueue } from './updates.jsx';
 
 const USER_KEY = 'missing_person_alert_user_v3';
 const TOKEN_KEY = 'missing_person_alert_token_v3';
+
+function readPasswordResetLink() {
+  try {
+    const hash = window.location.hash || '';
+    const prefix = '#reset-password?';
+    if (!hash.startsWith(prefix)) return null;
+
+    const params = new URLSearchParams(hash.slice(prefix.length));
+    const email = params.get('email') || '';
+    const token = params.get('token') || '';
+    return email && token ? { email, token } : null;
+  } catch {
+    return null;
+  }
+}
+
+const initialPasswordReset = readPasswordResetLink();
 
 // When the app is switched from browser-local mode to the ASP.NET Core API,
 // tokens created by local mode are not valid API JWTs. Clear that stale session
@@ -257,7 +274,7 @@ function EmptyState({ title, text, icon: Icon = CircleHelp }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState(initialPasswordReset ? 'auth' : 'home');
   const [adminTab, setAdminTab] = useState('review');
   const [checklistCaseId, setChecklistCaseId] = useState(null);
   const [updateCaseId, setUpdateCaseId] = useState(null);
@@ -299,7 +316,10 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState('All areas');
   const [showMobileNav, setShowMobileNav] = useState(false);
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState(initialPasswordReset ? 'reset-password' : 'login');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [passwordResetEmail, setPasswordResetEmail] = useState(initialPasswordReset?.email || '');
+  const [passwordResetToken, setPasswordResetToken] = useState(initialPasswordReset?.token || '');
   const [pendingVerification, setPendingVerification] = useState(null);
   const [resendSeconds, setResendSeconds] = useState(0);
   const maxDateTime = localDateTimeValue();
@@ -514,6 +534,49 @@ export default function App() {
       }
     }
     finally { setBusy(false); }
+  }
+  async function handleForgotPassword(event) {
+    event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
+    const email = String(new FormData(event.currentTarget).get('email') || '').trim();
+    try {
+      const result = await requestPasswordReset({ email });
+      setSuccess(result?.message || 'If an account with that email exists, a password reset link has been sent.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function handlePasswordReset(event) {
+    event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
+    const form = new FormData(event.currentTarget);
+    const newPassword = String(form.get('newPassword') || '');
+    const confirmPassword = String(form.get('confirmPassword') || '');
+
+    try {
+      if (!passwordResetEmail || !passwordResetToken) {
+        throw new Error('This password reset link is incomplete. Request a new reset link and try again.');
+      }
+      if (newPassword !== confirmPassword) {
+        throw new Error('The new password and confirmation do not match.');
+      }
+
+      const result = await resetPassword({
+        email: passwordResetEmail,
+        token: passwordResetToken,
+        newPassword
+      });
+
+      setPasswordResetToken('');
+      setPasswordResetEmail('');
+      setAuthMode('login');
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      setSuccess(result?.message || 'Your password has been reset. You can now sign in with your new password.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function handleVerifyCode(event) {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
@@ -877,7 +940,28 @@ Reason: ${reason.trim()}`)) return;
         </form>
       </section>}
 
-      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div>{pendingVerification ? <div className="auth-card verify-card"><h2>Check your email</h2><p>We sent a 6-digit code to <strong>{pendingVerification.email}</strong>. Enter it below. The code expires in 10 minutes.</p><form onSubmit={handleVerifyCode} className="auth-form"><Field label="Verification code" required><input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength="7" placeholder="000 000" autoFocus /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Checking…' : 'Verify and continue'} <ArrowRight size={16} /></button></form><button type="button" className="back-link auth-back" disabled={busy || resendSeconds > 0} onClick={handleResendCode}>{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : 'Send a new code'}</button><button type="button" className="back-link auth-back" onClick={() => { setPendingVerification(null); setError(''); setSuccess(''); }}>← Use a different email</button>{success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}{error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}</div> : <div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form>
+      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div>{pendingVerification ? <div className="auth-card verify-card"><h2>Check your email</h2><p>We sent a 6-digit code to <strong>{pendingVerification.email}</strong>. Enter it below. The code expires in 10 minutes.</p><form onSubmit={handleVerifyCode} className="auth-form"><Field label="Verification code" required><input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength="7" placeholder="000 000" autoFocus /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Checking…' : 'Verify and continue'} <ArrowRight size={16} /></button></form><button type="button" className="back-link auth-back" disabled={busy || resendSeconds > 0} onClick={handleResendCode}>{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : 'Send a new code'}</button><button type="button" className="back-link auth-back" onClick={() => { setPendingVerification(null); setError(''); setSuccess(''); }}>← Use a different email</button>{success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}{error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}</div> : authMode === 'forgot-password' ? <div className="auth-card">
+          <h2>Forgot your password?</h2>
+          <p>Enter the email address linked to your Tholana account. We will send you a secure password reset link.</p>
+          <form onSubmit={handleForgotPassword} className="auth-form">
+            <Field label="Email address" required><input name="email" type="email" required autoComplete="email" placeholder="you@example.com" value={forgotEmail} onChange={event => setForgotEmail(event.target.value)} autoFocus /></Field>
+            <button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Sending link…' : 'Send reset link'} <ArrowRight size={16} /></button>
+          </form>
+          {success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}
+          {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
+          <button type="button" className="back-link auth-back" onClick={() => { setAuthMode('login'); setError(''); setSuccess(''); }}>← Back to sign in</button>
+        </div> : authMode === 'reset-password' ? <div className="auth-card">
+          <h2>Set a new password</h2>
+          <p>Choose a new password for your Tholana account. The reset link expires after one hour and can only be used once.</p>
+          <form onSubmit={handlePasswordReset} className="auth-form">
+            <Field label="Email address"><input type="email" value={passwordResetEmail} readOnly /></Field>
+            <Field label="New password" required hint="At least 8 characters, including an uppercase letter, lowercase letter, number and symbol."><input name="newPassword" type="password" required minLength="8" maxLength="100" autoComplete="new-password" placeholder="Enter your new password" /></Field>
+            <Field label="Confirm new password" required><input name="confirmPassword" type="password" required minLength="8" maxLength="100" autoComplete="new-password" placeholder="Enter the new password again" /></Field>
+            <button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Updating password…' : 'Reset password'} <ArrowRight size={16} /></button>
+          </form>
+          {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
+          <button type="button" className="back-link auth-back" onClick={() => { setAuthMode('login'); setPasswordResetToken(''); setPasswordResetEmail(''); setError(''); setSuccess(''); window.history.replaceState({}, document.title, window.location.pathname + window.location.search); }}>← Back to sign in</button>
+        </div> : <div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field>{authMode === 'login' && <button type="button" className="forgot-password-link" onClick={() => { setForgotEmail(''); setAuthMode('forgot-password'); setError(''); setSuccess(''); }}>Forgot password?</button>}<button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form>
           {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
           <button className="back-link auth-back" onClick={() => navigate('home')}>← Return to home</button></div>}</section>}
 
