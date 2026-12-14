@@ -1,0 +1,61 @@
+name: Scaffold provider-specific EF Core migrations
+
+on:
+  push:
+    branches:
+      - feat/provider-specific-ef-migrations
+
+permissions:
+  contents: write
+
+jobs:
+  scaffold:
+    name: Generate SQL Server and MySQL initial migrations
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install EF Core CLI
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.0
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Restore provider migration projects
+        run: |
+          dotnet restore backend/Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj
+          dotnet restore backend/Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj
+
+      - name: Scaffold SQL Server initial migration
+        run: |
+          dotnet ef migrations add InitialCreate \
+            --project backend/Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj \
+            --startup-project backend/Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj \
+            --context TholanaDbContext \
+            --output-dir Migrations
+
+      - name: Scaffold MySQL initial migration
+        run: |
+          dotnet ef migrations add InitialCreate \
+            --project backend/Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj \
+            --startup-project backend/Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj \
+            --context TholanaDbContext \
+            --output-dir Migrations
+
+      - name: Commit generated migration files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/Tholana.Migrations.SqlServer/Migrations
+          git add backend/Tholana.Migrations.MySql/Migrations
+          if git diff --cached --quiet; then
+            echo "No generated migration changes to commit."
+          else
+            git commit -m "chore(db): scaffold provider-specific initial migrations"
+            git push
+          fi
