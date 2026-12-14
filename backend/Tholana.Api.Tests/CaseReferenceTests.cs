@@ -53,14 +53,18 @@ public sealed class CaseReferenceTests
             .Options;
 
         using var database = new TholanaDbContext(options);
-        var entity = Assert.NotNull(database.Model.FindEntityType(typeof(MissingPersonCase)));
-        var property = Assert.NotNull(entity.FindProperty(nameof(MissingPersonCase.CaseReference)));
+        var entity = database.Model.FindEntityType(typeof(MissingPersonCase));
+        Assert.NotNull(entity);
+
+        var property = entity!.FindProperty(nameof(MissingPersonCase.CaseReference));
+        Assert.NotNull(property);
+
         var referenceIndex = Assert.Single(
             entity.GetIndexes(),
             index => index.Properties.Any(
                 indexedProperty => indexedProperty.Name == nameof(MissingPersonCase.CaseReference)));
 
-        Assert.False(property.IsNullable);
+        Assert.False(property!.IsNullable);
         Assert.Equal(30, property.GetMaxLength());
         Assert.True(referenceIndex.IsUnique);
     }
