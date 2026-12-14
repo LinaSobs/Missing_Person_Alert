@@ -28,6 +28,18 @@ public sealed class ResendCodeRequest
     [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
 }
 
+public sealed class ForgotPasswordRequest
+{
+    [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
+}
+
+public sealed class ResetPasswordRequest
+{
+    [Required, EmailAddress, StringLength(254)] public string Email { get; set; } = string.Empty;
+    [Required, StringLength(4096, MinimumLength = 20)] public string Token { get; set; } = string.Empty;
+    [Required, StringLength(100, MinimumLength = 8)] public string NewPassword { get; set; } = string.Empty;
+}
+
 public sealed record UserDto(string Id, string DisplayName, string Email, IReadOnlyList<string> Roles);
 public sealed record AuthResponse(string Token, UserDto User);
 
