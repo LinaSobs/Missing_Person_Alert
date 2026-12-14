@@ -492,7 +492,7 @@ export default function App() {
   }
   function signOut() {
     localStorage.removeItem(USER_KEY); localStorage.removeItem(TOKEN_KEY);
-    setUser(null); setToken(''); setMyCases([]); setNotifications([]); setSubscriptions([]); setPendingCases([]); setPendingSightings([]); setSuccess('You have signed out.'); navigate('home');
+    setUser(null); setToken(''); setMyCases([]); setNotifications([]); setSubscriptions([]); setPendingCases([]); setPendingSightings([]); setPendingAlertFlags([]); setSuccess('You have signed out.'); navigate('home');
   }
   function shareSelectedAlertOnWhatsApp() {
     if (!selectedAlert || selectedAlert.reviewStatus !== 'Approved') { setError('Only administrator-approved reports can be shared.'); return; }
@@ -940,7 +940,7 @@ Reason: ${reason.trim()}`)) return;
         {user && !isModerator && <button className={page === 'dashboard' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('dashboard')}><Home size={17} />My dashboard</button>}
         {user && !isModerator && <button className={page === 'myreports' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('myreports')}><FileText size={17} />My reports</button>}
         {user && <button className={page === 'notifications' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('notifications')}><Bell size={17} />Notifications{notifications.filter(n => !n.isRead).length > 0 && <span className="nav-count">{notifications.filter(n => !n.isRead).length}</span>}</button>}
-        {isModerator && <button className={page === 'admin' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('admin')}><ShieldCheck size={17} />Admin dashboard{pendingCases.length + pendingSightings.length > 0 && <span className="nav-count">{pendingCases.length + pendingSightings.length}</span>}</button>}
+        {isModerator && <button className={page === 'admin' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('admin')}><ShieldCheck size={17} />Admin dashboard{pendingCases.length + pendingSightings.length + pendingAlertFlags.length > 0 && <span className="nav-count">{pendingCases.length + pendingSightings.length + pendingAlertFlags.length}</span>}</button>}
       </nav>
       <div className="header-actions">
         {user ? <div className="profile-menu"><span className="profile-avatar"><User size={16} /></span><span className="profile-name">{user.displayName || user.email}</span><button className="icon-button" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={17} /></button></div>
