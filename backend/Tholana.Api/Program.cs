@@ -13,9 +13,13 @@ using Tholana.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
+if (!databaseProvider.Equals("PostgreSql", StringComparison.OrdinalIgnoreCase) &&
+    string.IsNullOrWhiteSpace(connectionString))
+{
     throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+}
 
 var jwtKey = builder.Configuration["Jwt:SigningKey"];
 if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
@@ -23,16 +27,14 @@ if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32
 if (!builder.Environment.IsDevelopment() && jwtKey.Contains("REPLACE_WITH_A_SECRET", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("Set a unique Jwt:SigningKey secret before running outside Development.");
 
-// Database provider: "SqlServer" (default, local development) or "MySql" (Huawei Cloud RDS for MySQL).
-var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
+// Database providers: SQL Server (local development), MySQL (Huawei Cloud RDS), and PostgreSQL (Render).
 builder.Services.AddDbContext<TholanaDbContext>(options =>
 {
     if (databaseProvider.Equals("MySql", StringComparison.OrdinalIgnoreCase))
     {
-        // A fixed server version avoids a connection attempt while the app is starting.
         var mySqlVersion = Version.Parse(builder.Configuration["Database:MySqlVersion"] ?? "8.0.36");
         options.UseMySql(
-            connectionString,
+            connectionString!,
             new MySqlServerVersion(mySqlVersion),
             mySql =>
             {
@@ -40,16 +42,27 @@ builder.Services.AddDbContext<TholanaDbContext>(options =>
                 mySql.EnableRetryOnFailure(3);
             });
     }
+    else if (databaseProvider.Equals("PostgreSql", StringComparison.OrdinalIgnoreCase))
+    {
+        var postgresConnectionString = PostgreSqlConnectionStringFactory.Create(builder.Configuration);
+        options.UseNpgsql(
+            postgresConnectionString,
+            postgreSql =>
+            {
+                postgreSql.MigrationsAssembly("Tholana.Migrations.PostgreSql");
+                postgreSql.EnableRetryOnFailure(3);
+            });
+    }
     else if (databaseProvider.Equals("SqlServer", StringComparison.OrdinalIgnoreCase))
     {
         options.UseSqlServer(
-            connectionString,
+            connectionString!,
             sqlServer => sqlServer.MigrationsAssembly("Tholana.Migrations.SqlServer"));
     }
     else
     {
         throw new InvalidOperationException(
-            $"Unsupported Database:Provider '{databaseProvider}'. Use 'SqlServer' or 'MySql'.");
+            $"Unsupported Database:Provider '{databaseProvider}'. Use 'SqlServer', 'MySql', or 'PostgreSql'.");
     }
 });
 builder.Services.AddIdentityCore<AppUser>(options =>
@@ -118,7 +131,6 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    // Limits registration, code checking and "send a new code" requests per IP address (stops email bombing and code guessing).
     options.AddPolicy("emailcode", context => RateLimitPartition.GetFixedWindowLimiter(
         partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         factory: _ => new FixedWindowRateLimiterOptions
@@ -141,9 +153,6 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
-// CORS must run BEFORE HTTPS redirection. Otherwise a browser preflight (OPTIONS) sent to the
-// http:// address is answered with a redirect, which browsers reject, and the React app only
-// shows "Failed to fetch".
 app.UseCors("Frontend");
 if (!app.Environment.IsDevelopment()) app.UseHttpsRedirection();
 app.UseRateLimiter();

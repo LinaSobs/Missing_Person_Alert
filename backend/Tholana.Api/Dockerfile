@@ -1,5 +1,4 @@
-# Container image for the Tholana API. Build context is ./backend so the API can reference
-# the shared persistence project. Used by Render (see render.yaml at the project root).
+# Container image for the Tholana API. Build context is ./backend so the API can reference shared persistence.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -8,6 +7,7 @@ COPY Tholana.Api/Tholana.Api.csproj Tholana.Api/
 COPY Tholana.Persistence/Tholana.Persistence.csproj Tholana.Persistence/
 COPY Tholana.Migrations.SqlServer/Tholana.Migrations.SqlServer.csproj Tholana.Migrations.SqlServer/
 COPY Tholana.Migrations.MySql/Tholana.Migrations.MySql.csproj Tholana.Migrations.MySql/
+COPY Tholana.Migrations.PostgreSql/Tholana.Migrations.PostgreSql.csproj Tholana.Migrations.PostgreSql/
 RUN dotnet restore Tholana.Api/Tholana.Api.csproj
 
 COPY . .

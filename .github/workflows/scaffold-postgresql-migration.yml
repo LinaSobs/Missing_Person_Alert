@@ -1,0 +1,44 @@
+name: Scaffold PostgreSQL initial migration
+
+on:
+  push:
+    branches:
+      - feat/add-postgresql-support
+
+permissions:
+  contents: write
+
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install EF Core CLI
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.16
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Scaffold PostgreSQL InitialCreate migration
+        run: |
+          dotnet ef migrations add InitialCreate \
+            --project backend/Tholana.Migrations.PostgreSql/Tholana.Migrations.PostgreSql.csproj \
+            --startup-project backend/Tholana.Migrations.PostgreSql/Tholana.Migrations.PostgreSql.csproj \
+            --context TholanaDbContext
+
+      - name: Commit generated migration and remove one-time workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/scaffold-postgresql-migration.yml
+          git add backend/Tholana.Migrations.PostgreSql/Migrations
+          git commit -m "chore(db): scaffold PostgreSQL initial migration"
+          git push
