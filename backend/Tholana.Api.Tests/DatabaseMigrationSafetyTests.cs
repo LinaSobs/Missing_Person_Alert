@@ -8,34 +8,24 @@ public sealed class DatabaseMigrationSafetyTests
     [Fact]
     public void EmptyDatabase_CanApplyInitialMigration()
     {
-        var exception = Record.Exception(
-            () => DatabaseMigrationSafety.EnsureCanApplyMigrations(
-                databaseHasTables: false,
-                hasAppliedMigrations: false));
-
-        Assert.Null(exception);
+        Assert.True(DatabaseMigrationSafety.ShouldApplyMigrations(
+            databaseHasTables: false,
+            hasAppliedMigrations: false));
     }
 
     [Fact]
     public void ExistingDatabaseWithMigrationHistory_CanApplyPendingMigrations()
     {
-        var exception = Record.Exception(
-            () => DatabaseMigrationSafety.EnsureCanApplyMigrations(
-                databaseHasTables: true,
-                hasAppliedMigrations: true));
-
-        Assert.Null(exception);
+        Assert.True(DatabaseMigrationSafety.ShouldApplyMigrations(
+            databaseHasTables: true,
+            hasAppliedMigrations: true));
     }
 
     [Fact]
-    public void ExistingDatabaseWithoutMigrationHistory_IsBlocked()
+    public void ExistingDatabaseWithoutMigrationHistory_RemainsInLegacyMode()
     {
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => DatabaseMigrationSafety.EnsureCanApplyMigrations(
-                databaseHasTables: true,
-                hasAppliedMigrations: false));
-
-        Assert.Contains("protect existing data", exception.Message);
-        Assert.Contains("docs/DATABASE_MIGRATIONS.md", exception.Message);
+        Assert.False(DatabaseMigrationSafety.ShouldApplyMigrations(
+            databaseHasTables: true,
+            hasAppliedMigrations: false));
     }
 }
