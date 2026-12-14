@@ -4,6 +4,8 @@ This log records the major feature and quality changes made to the project. It d
 
 ## Reporting and location
 
+- Generated a unique Tholana `MPA-YYYY-...` case reference automatically for each new report; the reference is server-owned and retained on edits. The SAPS case number remains optional and separate.
+
 - Added location lookup for typed place names and map-pin selection with reverse geocoding.
 - Improved locality labels to prefer a suburb/neighbourhood plus a useful nearby locality where map data provides it; ward-only labels are filtered out.
 - Added culture-independent parsing for latitude and longitude values.

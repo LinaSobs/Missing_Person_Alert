@@ -10,6 +10,9 @@
 
 ## What is new in this version
 
+- **Automatic Tholana case references.** Every new report receives a unique server-generated `MPA-YYYY-XXXXXXXXXXXXXXX` reference. The reference is saved with the report, remains unchanged when edited, and is separate from the optional SAPS case number.
+
+
 - **Render + Huawei Cloud deployment.** The website and API run on Render, and the database runs on **Huawei Cloud RDS for MySQL**. Step by step: `docs/DEPLOY_RENDER_HUAWEI.md`.
 - **Reporter updates.** A reporter can say a person is found safe, located or found deceased, add information, or close the report. A moderator must approve it, and Found Deceased needs two different moderators.
 - **Stronger moderation.** A moderator cannot review their own report, must complete an approval checklist, can ask the reporter for more information, and can see the SAPS case number.
