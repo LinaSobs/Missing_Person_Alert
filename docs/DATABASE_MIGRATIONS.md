@@ -25,7 +25,7 @@ The API selects the matching migration assembly from `Database:Provider`.
 
 ## Existing database created with EnsureCreatedAsync
 
-**Do not run the InitialCreate migration against an existing Tholana database.** EF Core's `EnsureCreatedAsync` does not populate migration history, and EF Core warns that `EnsureCreatedAsync` and migrations are not a seamless transition. The application therefore **skips migrations and remains in legacy mode** when it detects existing tables but no applied migration history. It logs a warning and continues with the existing schema so a deployment does not take the API offline. No schema is changed in this mode. This is intentional protection for existing records.
+**Do not run the InitialCreate migration against an existing Tholana database.** EF Core's `EnsureCreatedAsync` does not populate migration history, and EF Core warns that `EnsureCreatedAsync` and migrations are not a seamless transition. The application therefore **skips migrations and remains in legacy mode** when it detects existing tables but no matching provider InitialCreate migration record. It logs a warning and continues with the existing schema so a deployment does not take the API offline. No schema is changed in this mode. This is intentional protection for existing records.
 
 Before baselining an existing database:
 
@@ -50,7 +50,7 @@ Before baselining an existing database:
 
 If the existing schema differs, **do not baseline it** and do not run the initial-create SQL. Stop and prepare a reviewed forward-only schema repair for the specific database first. The old SQL Server compatibility statements have been removed from startup; any missing columns/tables must be dealt with as a reviewed migration or repair script, not by ad-hoc startup SQL.
 
-The application deliberately does not apply migrations to an existing database with no migration history. It will not drop tables or overwrite records to make migrations start. The API continues to use the existing schema until it has been explicitly baselined; future schema changes will not be applied while it remains in legacy mode.
+The application deliberately does not apply migrations to an existing database without the matching InitialCreate migration record. It will not drop tables or overwrite records to make migrations start. The API continues to use the existing schema until it has been explicitly baselined; future schema changes will not be applied while it remains in legacy mode.
 
 ## Adding a model change later
 
