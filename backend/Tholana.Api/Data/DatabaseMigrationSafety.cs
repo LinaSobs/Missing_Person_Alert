@@ -8,7 +8,7 @@ public static class DatabaseMigrationSafety
 {
     public const string SqlServerInitialMigrationId = "20261214034434_InitialCreate";
     public const string MySqlInitialMigrationId = "20261214034438_InitialCreate";
-    public const string PostgreSqlInitialMigrationId = "PENDING_POSTGRESQL_MIGRATION_ID";
+    public const string PostgreSqlInitialMigrationId = "20261214044952_InitialCreate";
 
     /// <summary>Returns the generated InitialCreate migration ID for the selected provider.</summary>
     public static string GetInitialMigrationId(string provider)
