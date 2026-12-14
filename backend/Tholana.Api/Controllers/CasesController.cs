@@ -75,7 +75,7 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
 
         var item = new MissingPersonCase
         {
-            CaseReference = $"MPA-{DateTime.UtcNow:yyyy}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}",
+            CaseReference = GenerateCaseReference(),
             PersonName = request.PersonName.Trim(),
             AgeAtDisappearance = request.AgeAtDisappearance,
             Description = request.Description.Trim(),
@@ -282,6 +282,15 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
         return photo.FilePath is not null
             ? PhysicalFile(photo.FilePath, photo.ContentType, enableRangeProcessing: false)
             : File(photo.Bytes!, photo.ContentType);
+    }
+
+    private static string GenerateCaseReference()
+    {
+        // Generate the reference on the server so clients cannot choose or overwrite it.
+        // A 64-bit random suffix makes accidental collisions extremely unlikely; the database
+        // also enforces a unique index on CaseReference.
+        var suffix = Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
+        return $"MPA-{DateTime.UtcNow:yyyy}-{suffix}";
     }
 
     internal static AlertDto ToPublicAlert(MissingPersonCase item) => new(
