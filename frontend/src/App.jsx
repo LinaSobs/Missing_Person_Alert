@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownRight, ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList,
-  CircleHelp, Clock3, FileText, Filter, HeartHandshake, Home, Info, LogIn, LogOut, Pencil,
+  CircleHelp, Clock3, FileText, Filter, Flag, HeartHandshake, Home, Info, LogIn, LogOut, Pencil,
   Mail, MapPin, Menu, Phone, PlusCircle, Search, ShieldCheck, Siren, User, UserRoundSearch,
   Users, X
 } from 'lucide-react';
@@ -10,7 +10,7 @@ import {
   createMissingPersonCase, updateMissingPersonCase, getAlerts, getMyCases, getPendingCases, getPendingSightings, getPublicSightings,
   loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode, requestPasswordReset, resetPassword, startMfaSetup, enableMfa,
   resolveMediaUrl, reviewCase, requestMoreInfo, createCaseUpdateRequest, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
-  getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail
+  getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail, submitAlertFlag, getPendingAlertFlags, reviewAlertFlag
 } from './api.js';
 import { ApprovalChecklist } from './moderation.jsx';
 import { UpdateRequestForm, UpdateRequestQueue } from './updates.jsx';
@@ -293,6 +293,10 @@ export default function App() {
   const [token, setToken] = useState(readToken);
   const [pendingCases, setPendingCases] = useState([]);
   const [pendingSightings, setPendingSightings] = useState([]);
+  const [pendingAlertFlags, setPendingAlertFlags] = useState([]);
+  const [flagReason, setFlagReason] = useState('');
+  const [flagNote, setFlagNote] = useState('');
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
   const [myCases, setMyCases] = useState([]);
   const [editingCase, setEditingCase] = useState(null);
   const [notifications, setNotifications] = useState([]);
@@ -346,9 +350,10 @@ export default function App() {
   const refreshAdmin = useCallback(async () => {
     if (!token || !['Moderator', 'Administrator'].includes(user?.role)) return;
     try {
-      const [cases, sightings] = await Promise.all([getPendingCases(token), getPendingSightings(token)]);
+      const [cases, sightings, flags] = await Promise.all([getPendingCases(token), getPendingSightings(token), getPendingAlertFlags(token)]);
       setPendingCases(cases || []);
       setPendingSightings(sightings || []);
+      setPendingAlertFlags(flags || []);
     } catch (e) { setError(`Could not load moderator queue. ${e.message}`); }
   }, [token, user]);
 
@@ -892,6 +897,29 @@ Reason: ${reason.trim()}`)) return;
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  async function submitSelectedAlertFlag(event) {
+    event.preventDefault();
+    if (!selectedAlert || !flagReason) { setError('Choose a reason before submitting this flag.'); return; }
+    setError(''); setSuccess(''); setFlagSubmitting(true);
+    try {
+      await submitAlertFlag(selectedAlert.id, { reason: flagReason, note: flagNote.trim() || null }, token);
+      setSuccess('Thank you. Your concern has been sent to moderators. The alert remains visible unless a moderator makes a separate decision.');
+      setFlagReason(''); setFlagNote('');
+    } catch (e) { setError(e.message); }
+    finally { setFlagSubmitting(false); }
+  }
+  async function moderateAlertFlag(id, outcome) {
+    const note = window.prompt('Optional moderation note (leave blank if none):', '');
+    if (note === null) return;
+    setError(''); setSuccess(''); setBusy(true);
+    try {
+      await reviewAlertFlag(id, outcome, note.trim() || null, token);
+      setSuccess(outcome === 'Reviewed' ? 'Concern marked as reviewed. The public alert was not changed.' : 'Flag dismissed. The public alert was not changed.');
+      await refreshAdmin();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
   async function moderateTip(id, action) {
     setError(''); setSuccess(''); setBusy(true);
     try { await reviewSighting(id, action, token); setSuccess(action === 'approve' ? 'Sighting approved for display as a possible sighting.' : 'Sighting rejected and kept off public maps.'); await Promise.all([refreshAdmin(), refreshPublicSightings(), refreshAlerts()]); }
@@ -970,6 +998,14 @@ Reason: ${reason.trim()}`)) return;
           <div className="detail-info-grid"><div className="detail-info"><span>Last seen</span><strong>{dateLabel(selectedAlert.lastSeenAt)}</strong></div><div className="detail-info"><span>Reported area</span><strong>{selectedAlert.publicAreaName || 'Not provided'}</strong></div><div className="detail-info"><span>Clothing</span><strong>{selectedAlert.clothingDescription || 'No clothing details supplied'}</strong></div><div className="detail-info"><span>Alert review</span><strong>{selectedAlert.reviewStatus === 'Approved' ? 'Approved by an application moderator' : selectedAlert.reviewStatus}</strong></div></div>
           {(selectedAlert.contactPhone || selectedAlert.contactEmail) ? <section className="public-contact-panel"><div className="public-contact-heading"><div><span className="eyebrow">REPORTER CONTACT DETAILS</span><h3>Contact the reporter</h3><p>The reporter agreed to make these details public for this alert.</p></div><User size={20} /></div>{selectedAlert.contactName && <p className="public-contact-name">{selectedAlert.contactName}</p>}<div className="public-contact-actions">{selectedAlert.contactPhone && <a className="public-contact-link" href={`tel:${String(selectedAlert.contactPhone).replace(/[^+\d]/g, '')}`}><Phone size={17} /><span><small>Phone</small><strong>{selectedAlert.contactPhone}</strong></span></a>}{selectedAlert.contactEmail && <a className="public-contact-link" href={`mailto:${selectedAlert.contactEmail}`}><Mail size={17} /><span><small>Email</small><strong>{selectedAlert.contactEmail}</strong></span></a>}</div></section> : <section className="public-contact-panel contact-private-panel"><div className="public-contact-heading"><div><span className="eyebrow">REPORTER CONTACT DETAILS</span><h3>Send information about this case</h3><p>The reporter has not chosen to publish their phone number or email on this alert.</p></div><ShieldCheck size={20} /></div>{selectedAlert.caseStatus === 'Active' && <button className="button button-primary button-small" onClick={() => navigate('sighting')}>Send a possible sighting</button>}</section>}
           <div className="detail-description"><h3>Description and information</h3><p>{selectedAlert.description}</p></div>
+          <section className="flag-form-panel" aria-labelledby="flag-alert-heading">
+            <div className="flag-form-heading"><Flag size={19} /><div><h3 id="flag-alert-heading">Report a concern about this alert</h3><p>Use this for information that may be false, duplicated, outdated or unsafe. You can submit anonymously.</p></div></div>
+            <form className="flag-alert-form" onSubmit={submitSelectedAlertFlag}>
+              <label><span>Reason for flagging <b className="required">*</b></span><select required value={flagReason} onChange={event => setFlagReason(event.target.value)}><option value="">Choose a reason</option><option value="False or misleading information">False or misleading information</option><option value="Duplicate alert">Duplicate alert</option><option value="Outdated or already resolved">Outdated or already resolved</option><option value="Privacy or safety concern">Privacy or safety concern</option><option value="Other">Other</option></select></label>
+              <label><span>Additional information (optional)</span><textarea value={flagNote} onChange={event => setFlagNote(event.target.value)} maxLength={350} rows={3} placeholder="Explain your concern without sharing private or sensitive information." /></label>
+              <div className="flag-form-footer"><small>Flags are reviewed by a person. Submitting a flag does not automatically hide or change this alert.</small><button className="button button-outline" type="submit" disabled={flagSubmitting || !flagReason}><Flag size={15} /> {flagSubmitting ? "Submitting…" : "Submit concern"}</button></div>
+            </form>
+          </section>
           {selectedAlert.caseStatus === 'Active' && <section className="reviewed-sightings"><div className="reviewed-sightings-heading"><div><h3>Possible sightings</h3><p>These sightings have been reviewed by an application moderator. They are not proof that the person has been found.</p></div><MapPin size={19} /></div>{publicSightings.filter(s => String(s.caseId) === String(selectedAlert.id)).length ? <div className="reviewed-sightings-list">{publicSightings.filter(s => String(s.caseId) === String(selectedAlert.id)).map(sighting => <article className="reviewed-sighting-item" key={sighting.id}><div><strong>{sighting.publicAreaName}</strong><span>{dateLabel(sighting.seenAt)} · Moderator-reviewed possible sighting</span></div><p>{sighting.description}</p></article>)}</div> : <p className="reviewed-sightings-empty">No moderator-reviewed possible sightings have been published for this report yet.</p>}</section>}
           <div className="privacy-note"><ShieldCheck size={18} /><div><strong>Protect the person's privacy</strong><p>Do not repost unverified claims, exact addresses or private details. Contact the reporter using the details shown here only when they have chosen to publish them; otherwise use the sighting form or contact SAPS directly.</p></div></div>
           <div className="detail-actions">{selectedAlert.caseStatus === 'Active' && <button className="button button-primary" onClick={() => { navigate('sighting'); }}><MapPin size={17} /> Submit a possible sighting</button>}<button className="button button-outline" onClick={() => { navigator.clipboard?.writeText(`${selectedAlert.personName} — ${selectedAlert.caseReference} — ${selectedAlert.publicAreaName}`); setSuccess('Alert summary copied. Check that you are sharing only approved information.'); }}><ArrowDownRight size={16} /> Copy alert summary</button><button className="button button-outline" onClick={shareSelectedAlertOnWhatsApp}><Users size={16} /> Share report on WhatsApp</button></div>
@@ -1084,7 +1120,7 @@ Reason: ${reason.trim()}`)) return;
             {user?.role === 'Administrator' && <button type="button" role="tab" aria-selected={adminTab === 'audit'} className={adminTab === 'audit' ? 'admin-tab active' : 'admin-tab'} onClick={() => { setAdminTab('audit'); setAuditSkip(0); }}><ClipboardList size={16} /> Audit Trail</button>}
           </div>
           {adminTab === 'review' && <>
-          <div className="admin-summary"><div><span>Pending reports</span><strong>{pendingCases.length}</strong></div><div><span>Pending sightings</span><strong>{pendingSightings.length}</strong></div><div><span>Approved public alerts</span><strong>{activeAlerts.length}</strong></div></div>
+          <div className="admin-summary"><div><span>Pending reports</span><strong>{pendingCases.length}</strong></div><div><span>Pending sightings</span><strong>{pendingSightings.length}</strong></div><div><span>Suspicious alert flags</span><strong>{pendingAlertFlags.length}</strong></div><div><span>Approved public alerts</span><strong>{activeAlerts.length}</strong></div></div>
           <div className="admin-heading"><div><h2>Reports awaiting approval</h2><p>Check the details and suitability before a report becomes a public alert.</p></div></div>
           {pendingCases.length ? <div className="moderation-list">{pendingCases.map(item => <article className="moderation-card" key={item.id}><div className="moderation-title"><div><span className="reference">{item.caseReference}</span><h3>{item.personName}</h3><p>{item.ageAtDisappearance} years · {item.publicAreaName} · Last seen {dateLabel(item.lastSeenAt)}</p></div><StatusPill status="Pending" /></div><p className="moderation-description">{item.description}</p><div className="moderation-private"><strong>Reporter contact (restricted)</strong><span>{item.contactName || 'Not provided'} · {item.contactEmail || 'No email'} · {item.contactPhone || 'No phone'}</span><span>{item.publishContactDetails ? 'Reporter consented to public contact display if approved.' : 'Reporter contact details will remain private on the public alert.'}</span></div><div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateCase(item.id, 'reject')}><X size={16} /> Reject</button><button className="button button-outline" disabled={busy} onClick={() => requestCaseInfo(item.id)}>Ask for more information</button><button className="button button-primary" disabled={busy} onClick={() => setChecklistCaseId(item.id)}><Check size={16} /> Approve public alert</button></div>
 {checklistCaseId === item.id && (
@@ -1102,6 +1138,12 @@ Reason: ${reason.trim()}`)) return;
           <UpdateRequestQueue token={token} currentUserId={user?.id} setError={setError} setSuccess={setSuccess} onChanged={() => Promise.all([refreshAlerts(), refreshPublicSightings(), refreshAdmin(), refreshMine(), refreshNotifications()])} />
           <div className="admin-heading sightings-heading"><div><h2>Possible sightings</h2><p>Review tips discreetly. A sighting does not automatically confirm a person has been found.</p></div></div>
           {pendingSightings.length ? <div className="moderation-list">{pendingSightings.map(item => <article className="moderation-card" key={item.id}><div className="moderation-title"><div><span className="reference">{item.caseReference || `Sighting ${item.id}`}</span><h3>{item.publicAreaName}</h3><p>Observed: {dateLabel(item.seenAt)} · Received: {dateLabel(item.createdAt)}</p></div><StatusPill status="Pending" /></div><p className="moderation-description">{item.description}</p><div className="moderation-private"><strong>Contact preference</strong><span>{item.isAnonymous ? 'Anonymous tip' : `${item.contactName || 'No name'} · ${item.contactEmail || 'No email'}`}</span></div><div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateTip(item.id, 'reject')}><X size={16} /> Reject</button><button className="button button-primary" disabled={busy} onClick={() => moderateTip(item.id, 'approve')}><Check size={16} /> Approve sighting for map</button></div></article>)}</div> : <EmptyState title="No sightings awaiting review" text="New sighting tips will appear here." icon={MapPin} />}
+          <div className="admin-heading sightings-heading"><div><h2>Suspicious alert flags</h2><p>Review community concerns. A flag is a request for human review, not proof that an alert is false.</p></div></div>
+          {pendingAlertFlags.length ? <div className="moderation-list">{pendingAlertFlags.map(item => <article className="moderation-card flag-moderation-card" key={item.id}>
+            <div className="moderation-title"><div><span className="reference">{item.caseReference || `Case #${item.caseId}`}</span><h3>{item.personName || "Missing-person alert"}</h3><p>{item.publicAreaName} · Flag received {dateLabel(item.createdAt)}</p></div><StatusPill status="Pending" /></div>
+            <div className="moderation-private"><strong>Reason: {item.reason}</strong><span>{item.note || "No additional explanation supplied."}</span><span>Submitted by: {item.isAnonymous ? "Anonymous visitor" : "Registered Tholana user"}</span></div>
+            <div className="moderation-actions"><button className="button button-outline danger-outline" disabled={busy} onClick={() => moderateAlertFlag(item.id, "Dismissed")}><X size={16} /> Dismiss flag</button><button className="button button-primary" disabled={busy} onClick={() => moderateAlertFlag(item.id, "Reviewed")}><Check size={16} /> Mark reviewed</button></div>
+          </article>)}</div> : <EmptyState title="No suspicious-alert flags awaiting review" text="Community concerns submitted about public alerts will appear here." icon={Flag} /> }
           <div className="admin-heading sightings-heading"><div><h2>Active alerts</h2><p>Only update the outcome when it has been appropriately confirmed.</p></div></div><div className="active-admin-list">{activeAlerts.filter(a => a.caseStatus === 'Active').map(item => <div className="active-admin-row" key={item.id}><div><strong>{item.personName}</strong><span>{item.caseReference} · {item.publicAreaName}</span></div><button className="button button-outline button-small" disabled={busy} onClick={() => updateFoundStatus(item.id, 'FoundSafe')}>Mark found safe</button><button className="button button-outline button-small deceased-action" disabled={busy} onClick={() => updateFoundStatus(item.id, 'FoundDeceased')}>Mark found deceased</button></div>)}</div>
           {user?.role === 'Administrator' && <>
             <div className="admin-heading sightings-heading"><div><h2>Correct a found-status decision</h2><p>If a person was mistakenly marked found safe or found deceased, an administrator can correct the public status. A reason is required and saved in the audit trail.</p></div></div>
