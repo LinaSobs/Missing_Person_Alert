@@ -123,10 +123,10 @@ Keep screenshots of: the RDS instance in the Huawei Cloud console (name, engine,
 
 ## 9. Database migrations (important)
 
-The API now applies provider-specific EF Core migrations at startup. Read `docs/DATABASE_MIGRATIONS.md` before deployment.
+The API applies provider-specific EF Core migrations to new empty databases and to databases that already have migration history. Read `docs/DATABASE_MIGRATIONS.md` before deployment.
 
 - A brand-new empty database is created from the selected provider's migration set.
-- A database previously created with `EnsureCreatedAsync` has no EF migration history. The API deliberately stops rather than trying to create tables over existing data. Back it up, verify its schema, and baseline the initial migration exactly as described in the migration guide.
+- A database previously created with `EnsureCreatedAsync` has no EF migration history. The API logs a warning and stays in legacy mode without changing its schema. Back it up, verify its schema, and baseline the initial migration exactly as described in the migration guide before relying on future schema migrations.
 - Never drop or recreate a production database to introduce migrations.
 
 ## 10. Troubleshooting
