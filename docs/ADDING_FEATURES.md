@@ -30,8 +30,12 @@ Each item says what to build, where it fits in the code, how to test it, and a s
 
 ## 3. "Report this alert" button
 
-**Steps:** new table `AlertFlags` (case id, reason, note, optional reporter, created time, status). Add `POST api/cases/{id}/flags` (anonymous allowed, protected by the existing `tips` rate limit) and a moderator list. In `App.jsx`, add a small button on the alert details view. Decide a rule, for example three flags from different people puts the alert in a "needs another look" list. Do not hide an alert automatically without a person looking at it.
-**Test:** flag an alert, see it in the moderator list, resolve it.
+**Implemented:** Public alert details include a concern form with controlled reasons (false or misleading information, duplicate alert, outdated or already resolved, privacy or safety concern, or other) and an optional explanation. The endpoint is anonymous-capable, validates that the alert is approved and not closed, and uses the existing `tips` rate limit. A signed-in user can submit only one flag per alert.
+
+Moderators and administrators can see pending flags in the review dashboard and mark each as reviewed or dismissed, with an optional moderation note. Flagging never automatically hides, rejects or changes the status of an alert. The submission and resolution are append-only events in the existing audit log. This avoids an immediate schema change because the deployed database may still be in legacy `EnsureCreated` mode; introduce a dedicated `AlertFlags` table only after the production schema has a verified migration-history baseline.
+
+**Test:** submit each allowed reason on an approved public alert, check the flag appears in the moderator queue, and resolve it as reviewed or dismissed. Confirm the public alert remains visible and that the same signed-in user cannot submit a second flag for that alert.
+
 **Commit:** `feat(trust): let the public flag a suspicious alert for review`
 
 ## 4. Phone number verification (SMS code)

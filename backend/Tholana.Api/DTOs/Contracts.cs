@@ -262,3 +262,41 @@ public sealed record AuditTrailPageDto(
     int Total,
     int Skip,
     int Take);
+
+
+public sealed class CreateAlertFlagRequest
+{
+    [Required, StringLength(80, MinimumLength = 3)]
+    public string Reason { get; set; } = string.Empty;
+
+    [StringLength(350)]
+    public string? Note { get; set; }
+}
+
+public sealed class ReviewAlertFlagRequest
+{
+    [Required, StringLength(20)]
+    public string Outcome { get; set; } = string.Empty;
+
+    [StringLength(500)]
+    public string? Note { get; set; }
+}
+
+public sealed record StoredAlertFlagPayload(
+    int CaseId,
+    string CaseReference,
+    string PersonName,
+    string PublicAreaName,
+    string Reason,
+    string? Note);
+
+public sealed record ModeratorAlertFlagDto(
+    long Id,
+    int CaseId,
+    string CaseReference,
+    string PersonName,
+    string PublicAreaName,
+    string Reason,
+    string? Note,
+    bool IsAnonymous,
+    DateTimeOffset CreatedAt);

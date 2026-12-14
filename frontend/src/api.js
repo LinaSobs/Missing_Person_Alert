@@ -6,7 +6,8 @@ const KEYS = {
   sightings: 'missing_person_alert_sightings_v3',
   users: 'missing_person_alert_users_v3',
   notifications: 'missing_person_alert_notifications_v3',
-  subscriptions: 'missing_person_alert_subscriptions_v3'
+  subscriptions: 'missing_person_alert_subscriptions_v3',
+  flags: 'missing_person_alert_flags_v1'
 };
 
 export const resolveMediaUrl = (path) => !path ? '' : (/^https?:\/\//i.test(path) ? path : `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`);
@@ -298,6 +299,68 @@ export async function getAlerts() {
       .filter(c => c.reviewStatus === 'Approved' && c.caseStatus !== 'Closed')
       .map(asPublicCase)
   );
+}
+
+export async function submitAlertFlag(caseId, payload, token) {
+  if (!LOCAL_DATA_MODE) {
+    return request(`/api/cases/${caseId}/flags`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }, token);
+  }
+
+  const item = allCases().find(c =>
+    String(c.id) === String(caseId) &&
+    c.reviewStatus === 'Approved' &&
+    c.caseStatus !== 'Closed'
+  );
+  if (!item) throw new Error('This public alert is no longer available for flagging.');
+
+  const user = JSON.parse(localStorage.getItem('missing_person_alert_user_v3') || 'null');
+  const flags = readStore(KEYS.flags, []);
+  if (user?.id && flags.some(flag => String(flag.caseId) === String(caseId) && flag.reporterUserId === user.id)) {
+    throw new Error('You have already flagged this alert. A moderator will review the existing flag.');
+  }
+  const flag = {
+    id: Date.now(),
+    caseId: item.id,
+    caseReference: item.caseReference,
+    personName: item.personName,
+    publicAreaName: item.publicAreaName,
+    reason: payload.reason,
+    note: payload.note || null,
+    isAnonymous: !user?.id,
+    reporterUserId: user?.id || null,
+    createdAt: new Date().toISOString(),
+    status: 'Pending'
+  };
+  writeStore(KEYS.flags, [...flags, flag]);
+  return { id: flag.id, message: 'Your concern has been sent to moderators for review.' };
+}
+
+export async function getPendingAlertFlags(token) {
+  if (!LOCAL_DATA_MODE) {
+    return request('/api/admin/flags/pending', {}, token);
+  }
+  return sortNewest(readStore(KEYS.flags, []).filter(flag => flag.status === 'Pending'));
+}
+
+export async function reviewAlertFlag(id, outcome, note, token) {
+  if (!LOCAL_DATA_MODE) {
+    return request(`/api/admin/flags/${id}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ outcome, note: note || null })
+    }, token);
+  }
+  const flags = readStore(KEYS.flags, []);
+  const target = flags.find(flag => String(flag.id) === String(id));
+  if (!target) throw new Error('Alert flag not found.');
+  if (target.status !== 'Pending') throw new Error('This alert flag has already been resolved.');
+  const next = flags.map(flag => String(flag.id) === String(id)
+    ? { ...flag, status: outcome, resolutionNote: note || null }
+    : flag);
+  writeStore(KEYS.flags, next);
+  return next.find(flag => String(flag.id) === String(id));
 }
 
 export async function getPublicSightings() {

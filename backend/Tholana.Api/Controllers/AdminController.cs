@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -414,5 +415,78 @@ public sealed class AdminController(TholanaDbContext database, IHubContext<Alert
         database.AuditLogs.Add(new AuditLog { ActorUserId = reviewerId, Action = "SightingRejected", EntityType = "Sighting", EntityId = id.ToString() });
         await database.SaveChangesAsync(cancellationToken);
         return Ok(new { sighting.Id, sighting.ReviewStatus, message = "Sighting rejected." });
+    }
+
+    [HttpGet("flags/pending")]
+    public async Task<ActionResult<IReadOnlyList<ModeratorAlertFlagDto>>> GetPendingAlertFlags(CancellationToken cancellationToken)
+    {
+        var submissions = await database.AuditLogs.AsNoTracking()
+            .Where(log => log.EntityType == "AlertFlag" && log.Action == "AlertFlagSubmitted")
+            .OrderByDescending(log => log.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var resolvedIds = await database.AuditLogs.AsNoTracking()
+            .Where(log => log.EntityType == "AlertFlagResolution")
+            .Select(log => log.EntityId)
+            .ToListAsync(cancellationToken);
+        var resolved = resolvedIds.ToHashSet(StringComparer.Ordinal);
+        var items = new List<ModeratorAlertFlagDto>();
+
+        foreach (var submission in submissions)
+        {
+            if (resolved.Contains(submission.Id.ToString()) || string.IsNullOrWhiteSpace(submission.Notes)) continue;
+            try
+            {
+                var payload = JsonSerializer.Deserialize<StoredAlertFlagPayload>(submission.Notes);
+                if (payload is null) continue;
+                items.Add(new ModeratorAlertFlagDto(
+                    submission.Id, payload.CaseId, payload.CaseReference, payload.PersonName,
+                    payload.PublicAreaName, payload.Reason, payload.Note,
+                    submission.ActorUserId == "anonymous", submission.CreatedAt));
+            }
+            catch (JsonException)
+            {
+                // Ignore malformed legacy/manual entries rather than blocking the moderator queue.
+            }
+        }
+
+        return Ok(items);
+    }
+
+    [HttpPost("flags/{id:long}/review")]
+    public async Task<IActionResult> ReviewAlertFlag(long id, [FromBody] ReviewAlertFlagRequest request, CancellationToken cancellationToken)
+    {
+        var outcome = request.Outcome.Trim();
+        if (outcome is not ("Reviewed" or "Dismissed"))
+            return BadRequest(new { message = "Choose Reviewed or Dismissed as the moderation outcome." });
+
+        var submission = await database.AuditLogs.AsNoTracking().FirstOrDefaultAsync(log =>
+            log.Id == id && log.EntityType == "AlertFlag" && log.Action == "AlertFlagSubmitted", cancellationToken);
+        if (submission is null) return NotFound(new { message = "Alert flag not found." });
+
+        var alreadyResolved = await database.AuditLogs.AnyAsync(log =>
+            log.EntityType == "AlertFlagResolution" && log.EntityId == id.ToString(), cancellationToken);
+        if (alreadyResolved) return Conflict(new { message = "This alert flag has already been resolved." });
+
+        var moderatorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        database.AuditLogs.Add(new AuditLog
+        {
+            ActorUserId = moderatorId,
+            Action = outcome == "Reviewed" ? "AlertFlagReviewed" : "AlertFlagDismissed",
+            EntityType = "AlertFlagResolution",
+            EntityId = id.ToString(),
+            Notes = note ?? (outcome == "Reviewed" ? "Concern reviewed by a moderator." : "Flag dismissed by a moderator."),
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        await database.SaveChangesAsync(cancellationToken);
+
+        return Ok(new
+        {
+            id,
+            outcome,
+            message = outcome == "Reviewed"
+                ? "The concern was marked as reviewed. The public alert was not changed."
+                : "The flag was dismissed. The public alert was not changed."
+        });
     }
 }

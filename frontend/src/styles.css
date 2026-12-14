@@ -72,3 +72,12 @@
 .mfa-recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:18px 0;padding:14px;border:1px solid #d6e8df;border-radius:11px;background:#f4faf6}
 .mfa-recovery-grid code{padding:9px 7px;border-radius:7px;background:#fff;border:1px solid #e1ece5;color:#234f42;text-align:center;font-size:12px;font-weight:800;letter-spacing:.04em}
 @media(max-width:480px){.mfa-recovery-grid{grid-template-columns:1fr}}
+
+
+/* Public concern form for flagging a suspicious or outdated alert. */
+.flag-form-panel{margin:18px 26px 22px;padding:18px;border:1px solid #eadfcf;border-radius:13px;background:#fffdf8}
+.flag-form-heading{display:flex;align-items:flex-start;gap:11px}.flag-form-heading>svg{flex-shrink:0;margin-top:2px;color:#936a2c}.flag-form-heading h3{font-family:Manrope,sans-serif;font-size:15px;color:#3f3540;margin:0 0 5px}.flag-form-heading p{font-size:11px;line-height:1.65;color:#786f65;margin:0}
+.flag-alert-form{display:grid;gap:12px;margin-top:15px}.flag-alert-form label{display:grid;gap:6px}.flag-alert-form label>span{font-size:11px;font-weight:800;color:#455c6d}.flag-alert-form select,.flag-alert-form textarea{width:100%;min-width:0;padding:10px 11px;border:1px solid #ddd8cd;border-radius:8px;background:#fff;color:#334d60;font:inherit;font-size:11px}.flag-alert-form textarea{resize:vertical;line-height:1.6}.flag-alert-form select:focus,.flag-alert-form textarea:focus{outline:3px solid #b18a4a25;border-color:#b18a4a}
+.flag-form-footer{display:flex;align-items:center;justify-content:space-between;gap:14px}.flag-form-footer small{max-width:490px;color:#82796e;font-size:10px;line-height:1.6}.flag-form-footer .button{flex-shrink:0}
+.flag-moderation-card .moderation-private{white-space:normal}.flag-moderation-card .moderation-private span{overflow-wrap:anywhere}
+@media(max-width:600px){.flag-form-panel{margin:0 14px 17px;padding:14px}.flag-form-footer{align-items:stretch;flex-direction:column}.flag-form-footer .button{width:100%}}
