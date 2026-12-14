@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.WebUtilities;
+using System.Net;
+using System.Text;
 using Tholana.Api.DTOs;
 using Tholana.Api.Data;
 using Tholana.Api.Models;
@@ -17,9 +20,12 @@ public sealed class AuthController(
     TholanaDbContext database,
     EmailVerificationService verification,
     IAppEmailSender emailSender,
+    IConfiguration configuration,
     ILogger<AuthController> logger) : ControllerBase
 {
     private const string GenericCodeError = "That code is incorrect or has expired. Request a new code and try again.";
+    private const string GenericPasswordResetMessage = "If an account with that email address exists, a password reset link is on its way. Please check your inbox.";
+    private const string InvalidPasswordResetMessage = "This password reset link is invalid or has expired. Request a new link and try again.";
 
     [HttpPost("register")]
     [EnableRateLimiting("emailcode")]
@@ -117,6 +123,105 @@ public sealed class AuthController(
 
         // Same answer whether or not the address exists, so this endpoint cannot be used to discover accounts.
         return Ok(new { message = "If that account is waiting for verification, a new code is on its way. It can take a minute to arrive." });
+    }
+
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting("emailcode")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByEmailAsync(request.Email.Trim());
+
+        // Always return the same response so callers cannot discover registered email addresses.
+        if (user is null || !user.EmailConfirmed || !emailSender.CanSend)
+            return Ok(new { message = GenericPasswordResetMessage });
+
+        var frontendOrigin = configuration.GetSection("AllowedOrigins").Get<string[]>()?
+            .FirstOrDefault(origin => Uri.TryCreate(origin, UriKind.Absolute, out var parsed)
+                && (parsed.Scheme == Uri.UriSchemeHttps || parsed.IsLoopback));
+
+        if (string.IsNullOrWhiteSpace(frontendOrigin))
+        {
+            logger.LogError("Password reset email cannot be sent because no valid AllowedOrigins frontend URL is configured.");
+            return Ok(new { message = GenericPasswordResetMessage });
+        }
+
+        try
+        {
+            var identityToken = await userManager.GeneratePasswordResetTokenAsync(user);
+            var token = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(identityToken));
+            var resetUrl = $"{frontendOrigin.TrimEnd('/')}/#reset-password?email={Uri.EscapeDataString(user.Email!)}&token={Uri.EscapeDataString(token)}";
+            var name = string.IsNullOrWhiteSpace(user.DisplayName) ? "there" : user.DisplayName;
+            var safeName = WebUtility.HtmlEncode(name);
+            var safeUrl = WebUtility.HtmlEncode(resetUrl);
+            const string subject = "Reset your Tholana password";
+            var textBody =
+                $"Hello {name},\n\n" +
+                "We received a request to reset your Tholana password. Open the link below to choose a new password:\n\n" +
+                $"{resetUrl}\n\n" +
+                "This link expires in one hour and can only be used once. If you did not request a password reset, you can ignore this email. Your current password will remain unchanged.\n\n" +
+                "Tholana";
+            var htmlBody =
+                $"<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#1f2937\">" +
+                "<h2 style=\"margin:0 0 8px;color:#0f4c81\">Tholana</h2>" +
+                $"<p>Hello {safeName},</p>" +
+                "<p>We received a request to reset your Tholana password. Use the button below to choose a new password.</p>" +
+                $"<p style=\"margin:24px 0\"><a href=\"{safeUrl}\" style=\"display:inline-block;background:#0f766e;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700\">Reset my password</a></p>" +
+                "<p>This link expires in one hour and can only be used once. If you did not request a password reset, you can ignore this email. Your current password will remain unchanged.</p>" +
+                "<p style=\"font-size:13px;color:#64748b\">For your security, never share this link with anyone.</p></div>";
+
+            await emailSender.SendAsync(user.Email!, subject, textBody, htmlBody, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not send a password reset email for user {UserId}.", user.Id);
+        }
+
+        return Ok(new { message = GenericPasswordResetMessage });
+    }
+
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("emailcode")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByEmailAsync(request.Email.Trim());
+        if (user is null || !user.EmailConfirmed)
+            return BadRequest(new { message = InvalidPasswordResetMessage });
+
+        string identityToken;
+        try
+        {
+            identityToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(request.Token));
+        }
+        catch (FormatException)
+        {
+            return BadRequest(new { message = InvalidPasswordResetMessage });
+        }
+
+        var result = await userManager.ResetPasswordAsync(user, identityToken, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            var passwordErrors = result.Errors
+                .Where(error => error.Code.StartsWith("Password", StringComparison.Ordinal))
+                .Select(error => error.Description)
+                .ToArray();
+
+            return BadRequest(new
+            {
+                message = passwordErrors.Length > 0
+                    ? string.Join(" ", passwordErrors)
+                    : InvalidPasswordResetMessage
+            });
+        }
+
+        database.AuditLogs.Add(new AuditLog
+        {
+            ActorUserId = user.Id, Action = "PasswordReset", EntityType = "User", EntityId = user.Id,
+            Notes = "Account password reset using a time-limited email link.", CreatedAt = DateTimeOffset.UtcNow
+        });
+        await database.SaveChangesAsync(cancellationToken);
+        logger.LogInformation("Password reset completed for user {UserId}.", user.Id);
+
+        return Ok(new { message = "Your password has been reset. You can now sign in with your new password." });
     }
 
     [HttpPost("login")]

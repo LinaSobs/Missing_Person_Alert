@@ -379,6 +379,28 @@ export async function getCaseDetails(id, token) {
   return asPublicCase(item);
 }
 
+export async function requestPasswordReset({ email }) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Password recovery requires the live Tholana API. Disable browser-local demo mode and try again.');
+  }
+
+  return request('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email })
+  });
+}
+
+export async function resetPassword({ email, token, newPassword }) {
+  if (LOCAL_DATA_MODE) {
+    throw new Error('Password recovery requires the live Tholana API. Disable browser-local demo mode and try again.');
+  }
+
+  return request('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, token, newPassword })
+  });
+}
+
 export async function registerAccount({ displayName, email, password }) {
   if (!LOCAL_DATA_MODE) {
     return request('/api/auth/register', {
