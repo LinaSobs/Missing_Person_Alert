@@ -36,8 +36,11 @@ services:
       - key: SeedAdmin__Password
         sync: false
       - key: Email__Provider
-        value: Brevo
+        value: Mailjet
+      # Mailjet uses the public API key and private API key as HTTP Basic Auth credentials.
       - key: Email__ApiKey
+        sync: false
+      - key: Email__ApiSecret
         sync: false
       - key: Email__FromAddress
         sync: false

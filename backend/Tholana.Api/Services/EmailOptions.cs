@@ -7,11 +7,14 @@ namespace Tholana.Api.Services;
 /// </summary>
 public sealed class EmailOptions
 {
-    /// <summary>"Smtp" (default) or "Brevo". Render's free web services block SMTP ports, so use "Brevo" there.</summary>
+    /// <summary>"Smtp" (default), "Brevo", or "Mailjet". Use an HTTPS API provider on hosts that block SMTP ports.</summary>
     public string Provider { get; set; } = "Smtp";
 
-    /// <summary>API key for the Brevo email API (Email__ApiKey). Only used when Provider is "Brevo".</summary>
+    /// <summary>Public API key for Brevo or Mailjet (Email__ApiKey), depending on the selected provider.</summary>
     public string ApiKey { get; set; } = string.Empty;
+
+    /// <summary>Private API key for Mailjet (Email__ApiSecret). Only used when Provider is "Mailjet".</summary>
+    public string ApiSecret { get; set; } = string.Empty;
 
     public string Host { get; set; } = string.Empty;
     public int Port { get; set; } = 587;
