@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Tholana.Api.Data;
 using Tholana.Api.DTOs;
@@ -263,6 +265,64 @@ public sealed class CasesController(TholanaDbContext database, PhotoStorageServi
         });
     }
 
+    [HttpPost("{id:int}/flags")]
+    [AllowAnonymous]
+    [EnableRateLimiting("tips")]
+    public async Task<ActionResult<object>> FlagAlert(int id, [FromBody] CreateAlertFlagRequest request, CancellationToken cancellationToken)
+    {
+        var allowedReasons = new[]
+        {
+            "False or misleading information",
+            "Duplicate alert",
+            "Outdated or already resolved",
+            "Privacy or safety concern",
+            "Other"
+        };
+        var reason = request.Reason.Trim();
+        if (!allowedReasons.Contains(reason, StringComparer.Ordinal))
+            return BadRequest(new { message = "Choose one of the listed reasons for flagging this alert." });
+
+        var item = await database.MissingPersonCases.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id && c.ReviewStatus == "Approved" && c.CaseStatus != "Closed", cancellationToken);
+        if (item is null)
+            return NotFound(new { message = "This public alert is no longer available for flagging." });
+
+        var reporterId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(reporterId))
+        {
+            var alreadyFlagged = await database.AuditLogs.AnyAsync(log =>
+                log.Action == "AlertFlagSubmitted" &&
+                log.EntityType == "AlertFlag" &&
+                log.EntityId == item.Id.ToString() &&
+                log.ActorUserId == reporterId, cancellationToken);
+            if (alreadyFlagged)
+                return Conflict(new { message = "You have already flagged this alert. A moderator will review the existing flag." });
+        }
+
+        // Append-only audit events avoid a schema change while the deployed database may
+        // still be using the legacy EnsureCreated schema. A dedicated table can follow
+        // once the production database has a verified migration-history baseline.
+        var payload = new StoredAlertFlagPayload(
+            item.Id, item.CaseReference, item.PersonName, item.PublicAreaName, reason,
+            string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim());
+        var flag = new AuditLog
+        {
+            ActorUserId = string.IsNullOrWhiteSpace(reporterId) ? "anonymous" : reporterId,
+            Action = "AlertFlagSubmitted",
+            EntityType = "AlertFlag",
+            EntityId = item.Id.ToString(),
+            Notes = JsonSerializer.Serialize(payload),
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        database.AuditLogs.Add(flag);
+        await database.SaveChangesAsync(cancellationToken);
+
+        return Accepted(new
+        {
+            flag.Id,
+            message = "Thank you. Your concern has been sent to moderators for review. Flagging does not automatically hide or change the alert."
+        });
+    }
     [HttpGet("{id:int}/photo")]
     [AllowAnonymous]
     public async Task<IActionResult> GetPhoto(int id, CancellationToken cancellationToken)
