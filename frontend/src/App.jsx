@@ -8,7 +8,7 @@ import {
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import {
   createMissingPersonCase, updateMissingPersonCase, getAlerts, getMyCases, getPendingCases, getPendingSightings, getPublicSightings,
-  loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode, requestPasswordReset, resetPassword,
+  loginAccount, getNotifications, markNotificationRead, registerAccount, verifyEmail, resendVerificationCode, requestPasswordReset, resetPassword, startMfaSetup, enableMfa,
   resolveMediaUrl, reviewCase, requestMoreInfo, createCaseUpdateRequest, reviewSighting, submitSighting, updateCaseStatus, correctCaseStatus,
   getSubscriptions, createAreaSubscription, deleteAreaSubscription, getAuditTrail
 } from './api.js';
@@ -320,6 +320,9 @@ export default function App() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [passwordResetEmail, setPasswordResetEmail] = useState(initialPasswordReset?.email || '');
   const [passwordResetToken, setPasswordResetToken] = useState(initialPasswordReset?.token || '');
+  const [mfaCodeRequired, setMfaCodeRequired] = useState(false);
+  const [mfaSetup, setMfaSetup] = useState(null);
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState([]);
   const [pendingVerification, setPendingVerification] = useState(null);
   const [resendSeconds, setResendSeconds] = useState(0);
   const maxDateTime = localDateTimeValue();
@@ -506,9 +509,37 @@ export default function App() {
     localStorage.setItem(USER_KEY, JSON.stringify(signedInUser)); localStorage.setItem(TOKEN_KEY, result.token);
     setUser(signedInUser); setToken(result.token);
     setPendingVerification(null);
+    setMfaCodeRequired(false);
+    setMfaSetup(null);
+    setMfaRecoveryCodes([]);
     const destination = ['Moderator', 'Administrator'].includes(role) ? 'admin' : 'dashboard';
     navigate(destination); setSuccess(`Welcome, ${signedInUser.displayName || signedInUser.email}.`);
   }
+  async function handleLoginResult(result) {
+    if (result?.requiresMfaSetup) {
+      const setup = await startMfaSetup({ email: result.email, setupToken: result.setupToken });
+      setMfaSetup({ email: result.email, setupToken: result.setupToken, ...setup });
+      setMfaRecoveryCodes([]);
+      setMfaCodeRequired(false);
+      setAuthMode('mfa-setup');
+      setSuccess('');
+      return;
+    }
+    if (result?.requiresMfaCode) {
+      setMfaCodeRequired(true);
+      setSuccess(result.message || 'Enter your authenticator code to continue.');
+      return;
+    }
+    if (result?.requiresLogin) {
+      setPendingVerification(null);
+      setMfaCodeRequired(false);
+      setAuthMode('login');
+      setSuccess(result.message || 'Please sign in again to continue.');
+      return;
+    }
+    completeSignIn(result);
+  }
+
   async function handleAuth(event) {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
     const form = new FormData(event.currentTarget);
@@ -516,24 +547,54 @@ export default function App() {
     try {
       const result = authMode === 'register'
         ? await registerAccount({ displayName: form.get('displayName'), email: emailValue, password: form.get('password') })
-        : await loginAccount({ email: emailValue, password: form.get('password') });
+        : await loginAccount({
+            email: emailValue,
+            password: form.get('password'),
+            mfaCode: mfaCodeRequired ? String(form.get('mfaCode') || '').trim() : null
+          });
       if (result.requiresVerification) {
         setPendingVerification({ email: result.email || emailValue });
+        setMfaCodeRequired(false);
         setSuccess(result.message || 'Enter the 6-digit code we emailed you.');
         setResendSeconds(60);
         return;
       }
-      completeSignIn(result);
+      await handleLoginResult(result);
     } catch (e) {
       if (e.data?.requiresVerification) {
         setPendingVerification({ email: e.data.email || emailValue });
+        setMfaCodeRequired(false);
         setSuccess(e.data.message || 'Enter the 6-digit code we emailed you.');
         setResendSeconds(60);
+      } else if (e.data?.requiresMfaCode) {
+        setMfaCodeRequired(true);
+        setError(e.message);
       } else {
         setError(e.message);
       }
     }
     finally { setBusy(false); }
+  }
+
+  async function handleEnableMfa(event) {
+    event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
+    const code = String(new FormData(event.currentTarget).get('code') || '').trim();
+    try {
+      if (!mfaSetup?.email || !mfaSetup?.setupToken) {
+        throw new Error('Your MFA setup session is missing. Sign in again to restart setup.');
+      }
+      const result = await enableMfa({
+        email: mfaSetup.email,
+        setupToken: mfaSetup.setupToken,
+        code
+      });
+      setMfaRecoveryCodes(Array.isArray(result?.recoveryCodes) ? result.recoveryCodes : []);
+      setSuccess(result?.message || 'Multi-factor authentication is enabled. Save your recovery codes securely.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function handleForgotPassword(event) {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
@@ -582,7 +643,7 @@ export default function App() {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
     const code = String(new FormData(event.currentTarget).get('code') || '').replace(/\D/g, '');
     try {
-      completeSignIn(await verifyEmail({ email: pendingVerification.email, code }));
+      await handleLoginResult(await verifyEmail({ email: pendingVerification.email, code }));
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -940,7 +1001,32 @@ Reason: ${reason.trim()}`)) return;
         </form>
       </section>}
 
-      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div>{pendingVerification ? <div className="auth-card verify-card"><h2>Check your email</h2><p>We sent a 6-digit code to <strong>{pendingVerification.email}</strong>. Enter it below. The code expires in 10 minutes.</p><form onSubmit={handleVerifyCode} className="auth-form"><Field label="Verification code" required><input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength="7" placeholder="000 000" autoFocus /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Checking…' : 'Verify and continue'} <ArrowRight size={16} /></button></form><button type="button" className="back-link auth-back" disabled={busy || resendSeconds > 0} onClick={handleResendCode}>{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : 'Send a new code'}</button><button type="button" className="back-link auth-back" onClick={() => { setPendingVerification(null); setError(''); setSuccess(''); }}>← Use a different email</button>{success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}{error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}</div> : authMode === 'forgot-password' ? <div className="auth-card">
+      {page === 'auth' && <section className="auth-page"><div className="auth-illustration"><span className="eyebrow">A COMMUNITY TOOL, BUILT AROUND CARE</span><h1>Information is most useful when it is shared responsibly.</h1><p>Sign in to submit reports, track your submissions and access the tools available to your role.</p><div className="auth-benefits"><span><CheckCircle2 size={17} /> Reports start private</span><span><CheckCircle2 size={17} /> Review before publishing</span><span><CheckCircle2 size={17} /> Case status updates</span></div></div>{pendingVerification ? <div className="auth-card verify-card"><h2>Check your email</h2><p>We sent a 6-digit code to <strong>{pendingVerification.email}</strong>. Enter it below. The code expires in 10 minutes.</p><form onSubmit={handleVerifyCode} className="auth-form"><Field label="Verification code" required><input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength="7" placeholder="000 000" autoFocus /></Field><button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Checking…' : 'Verify and continue'} <ArrowRight size={16} /></button></form><button type="button" className="back-link auth-back" disabled={busy || resendSeconds > 0} onClick={handleResendCode}>{resendSeconds > 0 ? `Send a new code in ${resendSeconds}s` : 'Send a new code'}</button><button type="button" className="back-link auth-back" onClick={() => { setPendingVerification(null); setError(''); setSuccess(''); }}>← Use a different email</button>{success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}{error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}</div> : authMode === 'mfa-setup' ? <div className="auth-card mfa-setup-card">
+          <h2>Protect your account</h2>
+          {mfaRecoveryCodes.length > 0 ? <>
+            <p>Multi-factor authentication is now enabled. Store these recovery codes somewhere private and secure. Each code can be used once if you cannot access your authenticator app.</p>
+            <div className="mfa-recovery-grid">{mfaRecoveryCodes.map(code => <code key={code}>{code}</code>)}</div>
+            <button className="button button-primary button-full" type="button" onClick={() => { setMfaSetup(null); setMfaRecoveryCodes([]); setAuthMode('login'); setSuccess('MFA is enabled. Sign in again using your password and authenticator code.'); }}>Continue to sign in</button>
+          </> : <>
+            <p>Moderator and administrator accounts must use multi-factor authentication. Install an authenticator app, choose its manual setup option, and enter the details below.</p>
+            <div className="mfa-setup-details">
+              <p><strong>Account:</strong> {mfaSetup?.email}</p>
+              <p><strong>Issuer:</strong> Tholana</p>
+              <p className="mfa-key-label">Authenticator setup key</p>
+              <code className="mfa-setup-key">{mfaSetup?.sharedKey}</code>
+              <details><summary>Manual setup URI</summary><textarea readOnly rows="3" value={mfaSetup?.authenticatorUri || ''} /></details>
+            </div>
+            <form onSubmit={handleEnableMfa} className="auth-form">
+              <Field label="Six-digit authenticator code" required hint="Enter the current code shown by your authenticator app.">
+                <input className="code-input" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength="6" maxLength="6" placeholder="000000" />
+              </Field>
+              <button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Verifying…' : 'Enable multi-factor authentication'} <ArrowRight size={16} /></button>
+            </form>
+          </>}
+          {success && <div className="message-banner message-success" role="status"><span><CheckCircle2 size={18} />{success}</span></div>}
+          {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
+          <button type="button" className="back-link auth-back" onClick={() => { setMfaSetup(null); setMfaRecoveryCodes([]); setAuthMode('login'); setError(''); setSuccess(''); }}>← Return to sign in</button>
+        </div> : authMode === 'forgot-password' ? <div className="auth-card">
           <h2>Forgot your password?</h2>
           <p>Enter the email address linked to your Tholana account. We will send you a secure password reset link.</p>
           <form onSubmit={handleForgotPassword} className="auth-form">
@@ -961,7 +1047,7 @@ Reason: ${reason.trim()}`)) return;
           </form>
           {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
           <button type="button" className="back-link auth-back" onClick={() => { setAuthMode('login'); setPasswordResetToken(''); setPasswordResetEmail(''); setError(''); setSuccess(''); window.history.replaceState({}, document.title, window.location.pathname + window.location.search); }}>← Back to sign in</button>
-        </div> : <div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field>{authMode === 'login' && <button type="button" className="forgot-password-link" onClick={() => { setForgotEmail(''); setAuthMode('forgot-password'); setError(''); setSuccess(''); }}>Forgot password?</button>}<button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form>
+        </div> : <div className="auth-card"><div className="auth-tabs"><button className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setError(''); }}>Sign in</button><button className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setError(''); }}>Create account</button></div><h2>{authMode === 'login' ? 'Welcome back' : 'Create your account'}</h2><p>{authMode === 'login' ? 'Use your account details to continue.' : 'Register to submit reports and follow your submissions.'}</p><form onSubmit={handleAuth} className="auth-form">{authMode === 'register' && <Field label="Your name" required><input name="displayName" required maxLength="100" autoComplete="name" placeholder="Full name" /></Field>}<Field label="Email address" required><input name="email" required type="email" autoComplete="email" placeholder="you@example.com" /></Field><Field label="Password" required><input name="password" required type="password" minLength="8" autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></Field>{authMode === 'login' && mfaCodeRequired && <Field label="Authenticator app code or recovery code" required hint="Use your current six-digit code, or one unused recovery code."><input name="mfaCode" required autoComplete="one-time-code" autoFocus maxLength="30" placeholder="Enter code" /></Field>}{authMode === 'login' && !mfaCodeRequired && <button type="button" className="forgot-password-link" onClick={() => { setForgotEmail(''); setMfaCodeRequired(false); setAuthMode('forgot-password'); setError(''); setSuccess(''); }}>Forgot password?</button>}<button className="button button-primary button-full" disabled={busy} type="submit">{busy ? 'Please wait…' : authMode === 'login' ? (mfaCodeRequired ? 'Verify and sign in' : 'Sign in') : 'Create account'} <ArrowRight size={16} /></button></form>
           {error && <div className="message-banner message-error auth-error" role="alert"><span><AlertCircle size={18} />{error}</span><button type="button" onClick={() => setError('')} aria-label="Dismiss error"><X size={16} /></button></div>}
           <button className="back-link auth-back" onClick={() => navigate('home')}>← Return to home</button></div>}</section>}
 
