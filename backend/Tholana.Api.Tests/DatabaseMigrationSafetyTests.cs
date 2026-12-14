@@ -10,7 +10,7 @@ public sealed class DatabaseMigrationSafetyTests
     {
         Assert.True(DatabaseMigrationSafety.ShouldApplyMigrations(
             databaseHasTables: false,
-            hasAppliedMigrations: false));
+            hasAppliedInitialMigration: false));
     }
 
     [Fact]
@@ -18,7 +18,7 @@ public sealed class DatabaseMigrationSafetyTests
     {
         Assert.True(DatabaseMigrationSafety.ShouldApplyMigrations(
             databaseHasTables: true,
-            hasAppliedMigrations: true));
+            hasAppliedInitialMigration: true));
     }
 
     [Fact]
@@ -26,6 +26,6 @@ public sealed class DatabaseMigrationSafetyTests
     {
         Assert.False(DatabaseMigrationSafety.ShouldApplyMigrations(
             databaseHasTables: true,
-            hasAppliedMigrations: false));
+            hasAppliedInitialMigration: false));
     }
 }
