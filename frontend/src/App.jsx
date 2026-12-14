@@ -300,6 +300,7 @@ export default function App() {
   const [flagReason, setFlagReason] = useState('');
   const [flagNote, setFlagNote] = useState('');
   const [flagSubmitting, setFlagSubmitting] = useState(false);
+  const [flagSubmitted, setFlagSubmitted] = useState(false);
   const [myCases, setMyCases] = useState([]);
   const [editingCase, setEditingCase] = useState(null);
   const [notifications, setNotifications] = useState([]);
@@ -478,7 +479,7 @@ export default function App() {
     const publicView = item.publishContactDetails === true
       ? item
       : { ...item, contactName: null, contactPhone: null, contactEmail: null };
-    setSelectedAlert(publicView); setPage('detail'); setError(''); setSuccess(''); window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSelectedAlert(publicView); setFlagReason(''); setFlagNote(''); setFlagSubmitted(false); setPage('detail'); setError(''); setSuccess(''); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function startEditingCase(item) {
     if (!user || !token) { setError('Sign in with the account that created this report to edit it.'); return; }
@@ -907,7 +908,7 @@ Reason: ${reason.trim()}`)) return;
     try {
       await submitAlertFlag(selectedAlert.id, { reason: flagReason, note: flagNote.trim() || null }, token);
       setSuccess('Thank you. Your concern has been sent to moderators. The alert remains visible unless a moderator makes a separate decision.');
-      setFlagReason(''); setFlagNote('');
+      setFlagReason(''); setFlagNote(''); setFlagSubmitted(true);
     } catch (e) { setError(e.message); }
     finally { setFlagSubmitting(false); }
   }
@@ -1004,9 +1005,9 @@ Reason: ${reason.trim()}`)) return;
           <section className="flag-form-panel" aria-labelledby="flag-alert-heading">
             <div className="flag-form-heading"><Flag size={19} /><div><h3 id="flag-alert-heading">Report a concern about this alert</h3><p>Use this for information that may be false, duplicated, outdated or unsafe. You can submit anonymously.</p></div></div>
             <form className="flag-alert-form" onSubmit={submitSelectedAlertFlag}>
-              <label><span>Reason for flagging <b className="required">*</b></span><select required value={flagReason} onChange={event => setFlagReason(event.target.value)}><option value="">Choose a reason</option><option value="False or misleading information">False or misleading information</option><option value="Duplicate alert">Duplicate alert</option><option value="Outdated or already resolved">Outdated or already resolved</option><option value="Privacy or safety concern">Privacy or safety concern</option><option value="Other">Other</option></select></label>
-              <label><span>Additional information (optional)</span><textarea value={flagNote} onChange={event => setFlagNote(event.target.value)} maxLength={350} rows={3} placeholder="Explain your concern without sharing private or sensitive information." /></label>
-              <div className="flag-form-footer"><small>Flags are reviewed by a person. Submitting a flag does not automatically hide or change this alert.</small><button className="button button-outline" type="submit" disabled={flagSubmitting || !flagReason}><Flag size={15} /> {flagSubmitting ? "Submitting…" : "Submit concern"}</button></div>
+              <label><span>Reason for flagging <b className="required">*</b></span><select required disabled={flagSubmitted} value={flagReason} onChange={event => setFlagReason(event.target.value)}><option value="">Choose a reason</option><option value="False or misleading information">False or misleading information</option><option value="Duplicate alert">Duplicate alert</option><option value="Outdated or already resolved">Outdated or already resolved</option><option value="Privacy or safety concern">Privacy or safety concern</option><option value="Other">Other</option></select></label>
+              <label><span>Additional information (optional)</span><textarea disabled={flagSubmitted} value={flagNote} onChange={event => setFlagNote(event.target.value)} maxLength={350} rows={3} placeholder="Explain your concern without sharing private or sensitive information." /></label>
+              <div className="flag-form-footer"><small>Flags are reviewed by a person. Submitting a flag does not automatically hide or change this alert.</small><button className="button button-outline" type="submit" disabled={flagSubmitting || flagSubmitted || !flagReason}><Flag size={15} /> {flagSubmitting ? "Submitting…" : flagSubmitted ? "Concern submitted" : "Submit concern"}</button></div>
             </form>
           </section>
           {selectedAlert.caseStatus === 'Active' && <section className="reviewed-sightings"><div className="reviewed-sightings-heading"><div><h3>Possible sightings</h3><p>These sightings have been reviewed by an application moderator. They are not proof that the person has been found.</p></div><MapPin size={19} /></div>{publicSightings.filter(s => String(s.caseId) === String(selectedAlert.id)).length ? <div className="reviewed-sightings-list">{publicSightings.filter(s => String(s.caseId) === String(selectedAlert.id)).map(sighting => <article className="reviewed-sighting-item" key={sighting.id}><div><strong>{sighting.publicAreaName}</strong><span>{dateLabel(sighting.seenAt)} · Moderator-reviewed possible sighting</span></div><p>{sighting.description}</p></article>)}</div> : <p className="reviewed-sightings-empty">No moderator-reviewed possible sightings have been published for this report yet.</p>}</section>}
