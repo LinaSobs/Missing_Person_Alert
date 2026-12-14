@@ -60,3 +60,15 @@
 
 .forgot-password-link{align-self:flex-end;border:0;background:transparent;padding:0;color:var(--teal);font-size:12px;font-weight:800;cursor:pointer}
 .forgot-password-link:hover{text-decoration:underline}
+
+
+/* Moderator and administrator multi-factor authentication setup. */
+.mfa-setup-details{display:grid;gap:8px;margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:#f7fafb}
+.mfa-setup-details p{margin:0;font-size:12px;color:#526d7d;line-height:1.6}
+.mfa-key-label{font-weight:800;color:var(--navy)!important}
+.mfa-setup-key{display:block;padding:13px;border:1px dashed #9db9c4;border-radius:9px;background:#fff;color:var(--navy);font-size:17px;letter-spacing:.08em;overflow-wrap:anywhere;text-align:center}
+.mfa-setup-details details{margin-top:5px;color:var(--teal);font-size:11px;font-weight:700}
+.mfa-setup-details textarea{width:100%;margin-top:9px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#536c7d;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.mfa-recovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:18px 0;padding:14px;border:1px solid #d6e8df;border-radius:11px;background:#f4faf6}
+.mfa-recovery-grid code{padding:9px 7px;border-radius:7px;background:#fff;border:1px solid #e1ece5;color:#234f42;text-align:center;font-size:12px;font-weight:800;letter-spacing:.04em}
+@media(max-width:480px){.mfa-recovery-grid{grid-template-columns:1fr}}
